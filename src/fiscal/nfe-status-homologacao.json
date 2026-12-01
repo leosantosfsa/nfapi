@@ -12,6 +12,12 @@
 			"ufs": ["12", "27", "16", "23", "53", "32", "15", "25", "22", "33", "24", "11", "14", "42", "28", "17"],
 			"status": "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
 			"verificado": true
+		},
+		{
+			"autorizador": "BA",
+			"ufs": ["29"],
+			"status": "https://hnfe.sefaz.ba.gov.br/webservices/NFeStatusServico4/NFeStatusServico4.asmx",
+			"verificado": false
 		}
 	],
 	"nfce": [
