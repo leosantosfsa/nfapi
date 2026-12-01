@@ -471,7 +471,7 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 
 	const listaAutorizados = pedido.autorizados?.length
 		? pedido.autorizados
-		: !nfce && uf === "BA"
+		: uf === "BA"
 			? [{ cnpj: CNPJ_SEFAZ_BA }]
 			: [];
 	const autorizados = listaAutorizados

@@ -66,7 +66,7 @@
 		}
 	},
 	"65": {
-		"ufs": { "SP": "SP" },
+		"ufs": { "SP": "SP", "BA": "SVRS" },
 		"semInutilizacao": ["SP", "AC", "BA"],
 		"autorizadores": {
 			"SP": {
@@ -86,6 +86,24 @@
 					"evento": "https://nfce.fazenda.sp.gov.br/ws/NFeRecepcaoEvento4.asmx",
 					"inutilizacao": "https://nfce.fazenda.sp.gov.br/ws/NFeInutilizacao4.asmx"
 				}
+			},
+			"SVRS": {
+				"homologacao": {
+					"autorizacao": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+					"retAutorizacao": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+					"consulta": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+					"status": "https://nfce-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+					"evento": "https://nfce-homologacao.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx",
+					"inutilizacao": "https://nfce-homologacao.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx"
+				},
+				"producao": {
+					"autorizacao": "https://nfce.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx",
+					"retAutorizacao": "https://nfce.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx",
+					"consulta": "https://nfce.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx",
+					"status": "https://nfce.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx",
+					"evento": "https://nfce.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx",
+					"inutilizacao": "https://nfce.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx"
+				}
 			}
 		},
 		"nfce": {
@@ -97,6 +115,16 @@
 				"producao": {
 					"qrCode": "https://www.nfce.fazenda.sp.gov.br/qrcode",
 					"urlChave": "https://www.nfce.fazenda.sp.gov.br/consulta"
+				}
+			},
+			"BA": {
+				"homologacao": {
+					"qrCode": "http://hnfe.sefaz.ba.gov.br/servicos/nfce/qrcode.aspx",
+					"urlChave": "http://hinternet.sefaz.ba.gov.br/nfce/consulta"
+				},
+				"producao": {
+					"qrCode": "http://nfe.sefaz.ba.gov.br/servicos/nfce/qrcode.aspx",
+					"urlChave": "http://www.sefaz.ba.gov.br/nfce/consulta"
 				}
 			}
 		}

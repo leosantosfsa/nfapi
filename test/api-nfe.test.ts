@@ -572,7 +572,7 @@ describe("séries, inutilização e estado do cofre", () => {
 			certificado: { documento: { kind: "cnpj", id: CNPJ_TESTE } },
 			producaoLiberada: false,
 			chave: { escopo: "completo", ambientes: ["homologacao"] },
-			documentos: { nfse: true, nfce: { ufs: ["SP"] } },
+			documentos: { nfse: true, nfce: { ufs: ["BA", "SP"] } },
 		});
 		expect(json.documentos.nfe.ufs).toContain("RJ");
 		expect(json.certificado.diasRestantes).toBeGreaterThan(0);
