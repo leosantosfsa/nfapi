@@ -1,8 +1,9 @@
 // Documentos auxiliares em PDF e o logotipo do emitente.
 //
-//   GET    /v1/nfe/:id/danfe      DANFE da NF-e, A4
-//   GET    /v1/nfce/:id/danfce    DANFE NFC-e na largura da bobina (?largura=80|58, ?via=)
-//   GET    /v1/nfse/:id/danfse    DANFSe da NFS-e Nacional, A4
+//   GET    /v1/nfe/:id/danfe                        DANFE da NF-e, A4
+//   GET    /v1/nfe/:id/carta-correcao/:seq/pdf      DACCE da Carta de Correção, A4
+//   GET    /v1/nfce/:id/danfce                      DANFE NFC-e na largura da bobina (?largura=80|58, ?via=)
+//   GET    /v1/nfse/:id/danfse                      DANFSe da NFS-e Nacional, A4
 //   GET    /v1/cofre/logotipo     a imagem do logotipo, para o sistema do caixa imprimir no cupom
 //   GET    /admin/logotipo        idem, para a tela /setup
 //   PUT    /admin/logotipo        envia o logotipo (PNG ou JPEG, até 300 KB)
@@ -87,6 +88,30 @@ export function registrarApiDanfe(app: Hono<Ctx>) {
 		}
 	});
 
+	app.get("/v1/nfe/:id/carta-correcao/:sequencia/pdf", async (c) => {
+		const chave = await autenticar(c);
+		if (chave instanceof Response) return chave;
+		const sequencia = Number(c.req.param("sequencia"));
+		if (!Number.isInteger(sequencia) || sequencia < 1 || sequencia > 20) {
+			return erro(c, 404, "nao_encontrado", "Carta de correção inexistente.");
+		}
+		const emission = await banco.getEmission(c.env.DB, c.req.param("id") ?? "");
+		if (emission?.kind !== "nfe" || !emission.documentKey) {
+			return erro(c, 404, "nao_encontrado", "Carta de correção inexistente.");
+		}
+		const cceKey = emission.documentKey.replace(/-nfe\.xml$/, `-cce-${String(sequencia).padStart(2, "0")}.xml`);
+		const objeto = await store.getDocument(c.env.DOCS, cceKey);
+		if (!objeto) return erro(c, 404, "nao_encontrado", "Carta de correção inexistente.");
+		const { DacceError, gerarDaccePdf } = await import("./danfe/dacce-pdf");
+		try {
+			const bytes = await gerarDaccePdf(await objeto.text(), { logotipo: await lerLogotipo(c.env.DOCS) });
+			return pdf(c, bytes, `dacce-${emission.accessKey ?? emission.id}-${String(sequencia).padStart(2, "0")}`);
+		} catch (err) {
+			if (!(err instanceof DacceError)) throw err;
+			return erro(c, 409, "nfe_nao_autorizada", err.message);
+		}
+	});
+
 	// O mesmo PDF para a tela /setup, a partir do arquivo da nota listado em /admin/notas.
 	app.get("/admin/notas/pdf", async (c) => {
 		const recusar = (status: 400 | 404 | 409, code: string, message: string) => c.json({ error: { code, message } }, status);
@@ -99,13 +124,15 @@ export function registrarApiDanfe(app: Hono<Ctx>) {
 		const logotipo = await lerLogotipo(c.env.DOCS);
 		const { DanfeError, gerarDanfePdf } = await import("./danfe/danfe-pdf");
 		const { DanfseError, gerarDanfsePdf } = await import("./danfe/danfse-pdf");
+		const { DacceError, gerarDaccePdf } = await import("./danfe/dacce-pdf");
 		try {
+			if (/-cce-\d{2}\.xml$/.test(key)) return pdf(c, await gerarDaccePdf(xml, { logotipo }), "dacce");
 			if (modelo === "nfe") return pdf(c, await gerarDanfePdf(xml, { cancelada: c.req.query("cancelada") === "1", logotipo }), "danfe");
 			if (modelo === "nfse") return pdf(c, await gerarDanfsePdf(xml, { cancelada: c.req.query("cancelada") === "1", logotipo }), "danfse");
 			const { gerarDanfcePdf } = await import("./danfe/danfce-pdf");
 			return pdf(c, await gerarDanfcePdf(montarCupom(xml), { largura: 80, logotipo }), "danfce");
 		} catch (err) {
-			if (!(err instanceof DanfeError) && !(err instanceof CupomError) && !(err instanceof DanfseError)) throw err;
+			if (!(err instanceof DanfeError) && !(err instanceof CupomError) && !(err instanceof DanfseError) && !(err instanceof DacceError)) throw err;
 			return recusar(409, "documento_sem_pdf", err.message);
 		}
 	});

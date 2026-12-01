@@ -3,6 +3,7 @@
 
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { DacceError, gerarDaccePdf } from "../src/danfe/dacce-pdf";
 import { DanfseError, gerarDanfsePdf } from "../src/danfe/danfse-pdf";
 import { barrasCode128, code128, encurtar, imprimivel, matrizQr, quebrar } from "../src/danfe/desenho";
 import { cep, chaveEmBlocos, decimal, dinheiro, documento, telefone } from "../src/danfe/leitura";
@@ -110,5 +111,32 @@ describe("DANFSe em PDF", () => {
 		expect(docCancelada.getPageCount()).toBe(1);
 
 		await expect(gerarDanfsePdf("<NFe><infNFe/></NFe>")).rejects.toThrow(DanfseError);
+	});
+});
+
+describe("DACCE em PDF", () => {
+	const CCE_XML =
+		`<procEventoNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">` +
+		`<evento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">` +
+		`<infEvento Id="ID1101102926126286339600015855001000000001181695439001">` +
+		`<cOrgao>29</cOrgao><tpAmb>2</tpAmb><CNPJ>62863396000158</CNPJ>` +
+		`<chNFe>29261262863396000158550010000000011816954390</chNFe>` +
+		`<dhEvento>2026-12-01T16:09:18-03:00</dhEvento><tpEvento>110110</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento>` +
+		`<detEvento versao="1.00"><descEvento>Carta de Correcao</descEvento>` +
+		`<xCorrecao>Correcao de teste: endereco de entrega atualizado para Rua Teste, 200.</xCorrecao>` +
+		`<xCondUso>A Carta de Correcao e disciplinada pelo paragrafo 1o-A do art. 7o do Convenio S/N.</xCondUso>` +
+		`</detEvento></infEvento></evento>` +
+		`<retEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe"><infEvento>` +
+		`<tpAmb>2</tpAmb><cStat>135</cStat><xMotivo>Evento registrado e vinculado a NFe</xMotivo>` +
+		`<dhRegEvento>2026-12-01T16:09:21-03:00</dhRegEvento><nProt>129261005762348</nProt>` +
+		`</infEvento></retEvento></procEventoNFe>`;
+
+	it("gera PDF válido para CC-e (110110) e recusa outros XML", async () => {
+		const bytes = await gerarDaccePdf(CCE_XML);
+		expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
+		const doc = await PDFDocument.load(bytes);
+		expect(doc.getPageCount()).toBe(1);
+
+		await expect(gerarDaccePdf("<NFe><infNFe/></NFe>")).rejects.toThrow(DacceError);
 	});
 });

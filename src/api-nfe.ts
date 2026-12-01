@@ -28,6 +28,7 @@ import { MODELO, cancelarNfe, corrigirNfe, emitirNfe, inutilizarNumeracao, sincr
 import { autorizadorNfe, ufsAtendidas } from "./fiscal/dados";
 import { temLogotipo } from "./logotipo";
 import { CancelamentoNfe, CartaCorrecao, InutilizacaoInput, NfceInput, NfeInput, type PedidoNfe, UFS } from "./nfe/schema";
+import { OperacaoError, abrirOperacoes } from "./operacoes";
 import * as store from "./store";
 import type { Transport } from "./transport";
 
@@ -416,6 +417,39 @@ export function registrarApiNfe(app: Hono<Ctx>, makeTransport: (env: AppEnv) => 
 		}
 		await store.audit(c.env.DB, { action: "serie.salvar", actor: "admin", outcome: "ok", detail: { ...serieJson(salva) } });
 		return c.json({ serie: serieJson(salva) });
+	});
+
+	app.post("/admin/notas/carta-correcao", async (c) => {
+		const recusar = (status: 400 | 404 | 409 | 422 | 502, code: string, message: string) => c.json({ error: { code, message } }, status);
+		const body = (await c.req.json().catch(() => null)) as { chaveAcesso?: unknown; correcao?: unknown } | null;
+		const chaveAcesso = typeof body?.chaveAcesso === "string" ? body.chaveAcesso.trim() : "";
+		if (!chaveAcesso) return recusar(400, "requisicao_invalida", "Informe a chave de acesso da NF-e.");
+		const input = CartaCorrecao.safeParse({ correcao: body?.correcao });
+		if (!input.success) return recusar(400, "requisicao_invalida", problema(input.error));
+
+		const emission = await banco.findByAccessKey(c.env.DB, chaveAcesso);
+		if (!emission || emission.kind !== "nfe") {
+			return recusar(404, "nao_encontrado", "NF-e emitida por este cofre não encontrada.");
+		}
+		let ops: Awaited<ReturnType<typeof abrirOperacoes>>;
+		try {
+			ops = await abrirOperacoes(c.env, makeTransport(c.env), "admin");
+		} catch (err) {
+			if (!(err instanceof OperacaoError)) throw err;
+			return recusar(409, err.code, err.message);
+		}
+		const r = await corrigirNfe(c.env.DB, ops, emission, input.data);
+		await store.audit(c.env.DB, {
+			action: "nfe.carta_correcao",
+			actor: "admin",
+			outcome: r.ok ? "ok" : r.codigo,
+			detail: { chaveAcesso, sequencia: r.ok ? r.emission.extra.cartas : null },
+		});
+		if (!r.ok) {
+			const detalhes = r.mensagens.map((m) => `[${m.codigo}] ${m.descricao}`).join(" ");
+			return recusar(r.status, r.codigo, detalhes || r.mensagem);
+		}
+		return c.json({ nfe: nfeJson(r.emission), repetido: r.repetido });
 	});
 
 }

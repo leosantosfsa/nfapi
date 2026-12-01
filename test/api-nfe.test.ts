@@ -277,22 +277,41 @@ describe("NF-e pelo cofre", () => {
 		const painel = (await admin("GET", "/admin/notas")).json.notas[0];
 		expect(painel.situacao).toBe("cancelada");
 
-		// Os XML dos eventos saem pela API, para o sistema guardar e entregar.
+		// Os XML dos eventos e o DACCE em PDF saem pela API, para o sistema guardar e entregar.
 		const xmlCancelamento = await cliente("GET", `/v1/nfe/${nota.id}/cancelamento/xml`);
 		expect(xmlCancelamento.text).toMatch(/^<procEventoNFe xmlns="http:\/\/www\.portalfiscal\.inf\.br\/nfe" versao="1\.00"><evento /);
 		expect(xmlCancelamento.text).toContain("<nProt>135260000000888</nProt>");
 		expect((await cliente("GET", `/v1/nfe/${nota.id}/carta-correcao/2/xml`)).text).toContain(`Id="ID110110${nota.chaveAcesso}02"`);
+		const dacceApi = await app.request(`${COFRE}/v1/nfe/${nota.id}/carta-correcao/1/pdf`, { headers: { authorization: `Bearer ${chaveApi}` } }, env);
+		expect(dacceApi.status).toBe(200);
+		expect(dacceApi.headers.get("content-type")).toBe("application/pdf");
+		expect(new TextDecoder().decode((await dacceApi.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
 		expect((await cliente("GET", `/v1/nfe/${nota.id}/carta-correcao/3/xml`)).status).toBe(404);
 		expect((await cliente("POST", `/v1/nfe/${nota.id}/carta-correcao`, { correcao: "Tentativa depois do cancelamento" })).status).toBe(409);
 	});
 
-	it("o painel cancela a NF-e só com a justificativa", async () => {
+	it("o painel registra CC-e, gera DACCE em PDF e cancela a NF-e só com a justificativa", async () => {
 		await serie();
 		const nota = (await emitir()).json;
+		const cceRes = await admin("POST", "/admin/notas/carta-correcao", { chaveAcesso: nota.chaveAcesso, correcao: "Correcao pelo painel: observacao complementar" });
+		expect(cceRes.status).toBe(200);
+		expect(cceRes.json.nfe.cartasCorrecao).toBe(1);
+		const painel = (await admin("GET", "/admin/notas")).json.notas[0];
+		const arqCce = painel.arquivos.find((a: Json) => a.tipo === "carta_correcao");
+		expect(arqCce).toBeDefined();
+		const dacceAdmin = await app.request(
+			`${COFRE}/admin/notas/pdf?key=${encodeURIComponent(arqCce.key)}`,
+			{ headers: { authorization: `Bearer ${env.VAULT_SECRET}` } },
+			env,
+		);
+		expect(dacceAdmin.status).toBe(200);
+		expect(dacceAdmin.headers.get("content-type")).toBe("application/pdf");
+		expect(new TextDecoder().decode((await dacceAdmin.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+
 		const res = await admin("POST", "/admin/notas/cancelar", { chaveAcesso: nota.chaveAcesso, justificativa: "Cancelada pelo painel do emitente" });
 		expect(res.status).toBe(200);
 		expect(res.json.nfse.situacao).toBe("cancelada");
-		expect(chamadas("evento")).toHaveLength(1);
+		expect(chamadas("evento")).toHaveLength(2);
 	});
 
 	it("evento rejeitado devolve o motivo da SEFAZ", async () => {

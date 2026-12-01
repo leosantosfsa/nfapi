@@ -395,6 +395,33 @@ export const SETUP_JS = String.raw`(function () {
 		justificativa.focus();
 	}
 
+	function formCartaCorrecao(nota, corpo, recarregar) {
+		var correcao = el("textarea", { rows: "3", maxlength: "1000", placeholder: "Descreva a correção (15 a 1000 caracteres). Não pode alterar valores, impostos, emitente/destinatário nem datas." });
+		var confirmar = el("button", { type: "button", class: "primary", text: "Registrar CC-e" });
+		var desistir = el("button", { type: "button", class: "secondary", text: "Voltar" });
+		var form = el("div", { class: "inline-form" }, [
+			el("div", { class: "field" }, [el("label", { text: "Correção" }), correcao]),
+			el("div", { class: "row" }, [confirmar, desistir])
+		]);
+		desistir.addEventListener("click", function () { form.remove(); });
+		confirmar.addEventListener("click", async function () {
+			var texto = correcao.value.trim();
+			if (texto.length < 15) return message("drawer-message", "A correção precisa ter ao menos 15 caracteres.", "error");
+			if (!confirm("Registrar esta Carta de Correção na SEFAZ?")) return;
+			message("drawer-message", "Registrando Carta de Correção…");
+			try {
+				await busy(confirmar, function () {
+					return api("POST", "/admin/notas/carta-correcao", { chaveAcesso: nota.chaveAcesso, correcao: texto });
+				});
+				await recarregar("Carta de correção registrada.");
+			} catch (err) {
+				message("drawer-message", err.message, "error");
+			}
+		});
+		corpo.appendChild(form);
+		correcao.focus();
+	}
+
 	async function abrirEmitida(resumo, tr, feito) {
 		var corpo = abrirDetalhe((MODELOS[resumo.modelo] || "Nota") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), tituloDaEmitida(resumo) + " · série " + resumo.serie, tr);
 		var d;
@@ -446,8 +473,9 @@ export const SETUP_JS = String.raw`(function () {
 						.catch(function (err) { message("drawer-message", err.message, "error"); });
 				});
 				acts.appendChild(botao);
-				if (a.tipo === "nfe" || a.tipo === "nfce" || a.tipo === "nfse") {
-					var pdf = el("button", { type: "button", class: "secondary small-button", text: a.tipo === "nfe" ? "DANFE (PDF)" : a.tipo === "nfce" ? "DANFE NFC-e (PDF)" : "DANFSe (PDF)" });
+				if (a.tipo === "nfe" || a.tipo === "nfce" || a.tipo === "nfse" || a.tipo === "carta_correcao") {
+					var rotuloPdf = a.tipo === "nfe" ? "DANFE (PDF)" : a.tipo === "nfce" ? "DANFE NFC-e (PDF)" : a.tipo === "nfse" ? "DANFSe (PDF)" : "DACCE (PDF)";
+					var pdf = el("button", { type: "button", class: "secondary small-button", text: rotuloPdf });
 					pdf.addEventListener("click", function () {
 						busy(pdf, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
 							.catch(function (err) { message("drawer-message", err.message, "error"); });
@@ -459,11 +487,26 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		aviso(corpo, "drawer-message");
 		if (feito) message("drawer-message", feito, "ok");
+		if (n.modelo === "nfe" && n.situacao === "autorizada" && n.chaveAcesso && (n.cartasCorrecao || 0) < 20) {
+			corpo.appendChild(el("h3", { text: "Carta de correção (CC-e)" }));
+			var corrigir = el("button", { type: "button", class: "secondary small-button", text: "Registrar CC-e" });
+			corrigir.addEventListener("click", function () {
+				var existente = corpo.querySelector(".inline-form");
+				if (existente) existente.remove();
+				formCartaCorrecao(n, corpo, async function (texto) {
+					await renderEmitidas();
+					await abrirEmitida(resumo, null, texto);
+				});
+			});
+			corpo.appendChild(corrigir);
+		}
 		if (n.situacao === "autorizada" && n.chaveAcesso) {
 			corpo.appendChild(el("h3", { text: "Cancelamento" }));
 			var cancelar = el("button", { type: "button", class: "danger small-button", text: "Cancelar nota" });
 			cancelar.addEventListener("click", function () {
-				if (!corpo.querySelector(".inline-form")) formCancelar(n, corpo, async function (texto) {
+				var existente = corpo.querySelector(".inline-form");
+				if (existente) existente.remove();
+				formCancelar(n, corpo, async function (texto) {
 					await renderEmitidas();
 					await abrirEmitida(resumo, null, texto);
 				});
