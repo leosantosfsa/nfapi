@@ -10,6 +10,7 @@ import { CODIGO_UF, type Modelo, dataHoraNaUf, montarChave } from "./chave";
 import type { NfeInput, PedidoNfe } from "./schema";
 
 export const NAMESPACE_NFE = "http://www.portalfiscal.inf.br/nfe";
+const CNPJ_SEFAZ_BA = "13937073000156";
 
 /** Textos que o leiaute exige nos documentos emitidos em homologação. */
 const HOMOLOGACAO_DEST = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
@@ -468,6 +469,15 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 			)
 		: "";
 
+	const listaAutorizados = pedido.autorizados?.length
+		? pedido.autorizados
+		: !nfce && uf === "BA"
+			? [{ cnpj: CNPJ_SEFAZ_BA }]
+			: [];
+	const autorizados = listaAutorizados
+		.map((a) => grupo("autXML", tag("CNPJ", a.cnpj) + tag("CPF", a.cpf)))
+		.join("");
+
 	const t: Totais = {
 		vBC: 0, vICMS: 0, vICMSDeson: 0, vFCPUFDest: 0, vICMSUFDest: 0, vFCP: 0, vBCST: 0, vST: 0, vFCPST: 0,
 		vFCPSTRet: 0, vProd: 0, vFrete: 0, vSeg: 0, vDesc: 0, vII: 0, vIPI: 0, vPIS: 0, vCOFINS: 0, vOutro: 0, vTotTrib: 0,
@@ -572,7 +582,7 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 
 	const xml =
 		`<NFe xmlns="${NAMESPACE_NFE}"><infNFe Id="NFe${chave}" versao="4.00">` +
-		ide + emitente + destinatario + itens + total + transporte + cobranca + pagamento + intermediador + adicionais + exporta + responsavel +
+		ide + emitente + destinatario + autorizados + itens + total + transporte + cobranca + pagamento + intermediador + adicionais + exporta + responsavel +
 		"</infNFe></NFe>";
 	return { xml, chave, dataEmissao, total: vNF / 100 };
 }

@@ -399,6 +399,15 @@ const Comum = {
 	responsavelTecnico: z
 		.object({ cnpj, contato: texto(60, 2), email: z.string().trim().min(6).max(60).email(), telefone: z.string().regex(/^\d{6,14}$/) })
 		.optional(),
+	/** Pessoas autorizadas a baixar o XML (autXML, ex.: escritório de contabilidade). Na BA, se omitido na NF-e, inclui o CNPJ da SEFAZ-BA (13937073000156). */
+	autorizados: z
+		.array(
+			z
+				.object({ cnpj: cnpj.optional(), cpf: cpf.optional() })
+				.refine((a) => Boolean(a.cnpj) !== Boolean(a.cpf), "informe cnpj ou cpf do autorizado (apenas um)"),
+		)
+		.max(10)
+		.optional(),
 };
 
 /** O regime do emitente decide entre CST (normal) e CSOSN (Simples e MEI). */
