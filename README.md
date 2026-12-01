@@ -1,12 +1,58 @@
 # Cofre NFapi
 
-O cofre é o emissor de notas fiscais do [NFapi](https://github.com/Quevenapp/nfapi). Ele roda na **sua** conta Cloudflare: guarda o certificado digital A1, expõe a API que os seus sistemas chamam para emitir, monta e assina os documentos, fala com o governo (SEFAZ e NFS-e Nacional) e arquiva os XML. Não há serviço intermediário.
+**Versão atual:** `v0.11.2-1` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
+
+O **Cofre NFapi** é um emissor próprio de notas fiscais eletrônicas (**NF-e**, **NFC-e** e **NFS-e Padrão Nacional**): guarda o certificado digital A1 cifrado, expõe a API REST (`/v1/...`) para os seus sistemas, monta e assina os XML, transmite por mTLS diretamente ao governo (SEFAZ e SEFIN Nacional) e arquiva os documentos — sem serviços intermediários.
+
+> **Créditos ao autor original:** este projeto foi originalmente criado pela [**Quevenapp**](https://github.com/Quevenapp/nfapi) ([site oficial de instalação](https://nfapi.queven.app/instalar), licença MIT). Este repositório ([`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi)) mantém a base original (`v0.11.2`) compatível com Cloudflare Workers e adiciona a adaptação completa para **Docker / Portainer + Traefik**, suporte fiscal à **Bahia (NF-e e NFC-e)**, correções da **NFS-e NT 009**, **DANFSe v2.0 em PDF**, **CC-e no painel com DACCE em PDF** e **busca de versão com Changelog**.
+
+---
+
+## Novidades desta edição (`v0.11.2-1`)
+
+- **Docker / Portainer + Traefik (self-hosted):** execução em container único **Node.js 24** com SQLite local (WAL), armazenamento de arquivos em disco, transporte **mTLS nativo** com a cadeia ICP-Brasil, suporte a proxy reverso (`PUBLIC_URL` / `TRUST_PROXY`), agendador periódico interno (a cada 5 minutos) e imagem multi-arch (`amd64` e `arm64`) em `ghcr.io/leosantosfsa/nfapi:latest`.
+- **NF-e na Bahia (SEFAZ-BA):** endpoints de homologação e produção da SEFAZ-BA (modelo 55), suporte ao campo `autorizados` (`<autXML>`) na emissão e inclusão automática do CNPJ da SEFAZ-BA (`13937073000156`) quando omitido (evita a rejeição `cStat 486`).
+- **NFC-e na Bahia (SVRS + QR Code v3):** emissão de NFC-e (modelo 65) para a BA via SVRS com as URLs oficiais ENCAT de QR Code v3 e consulta, além do `<autXML>` automático.
+- **NFS-e Padrão Nacional (NT 009):** inclusão de `<indDest>0</indDest>` em `<infDPS>` no leiaute `1.01-nt009` em homologação, resolvendo a rejeição `E1235` da SEFIN Nacional.
+- **DANFSe v2.0 em PDF:** geração sob demanda do PDF oficial da NFS-e (`GET /v1/nfse/:id/danfse`) e visualização direta pelo botão **DANFSe (PDF)** no painel.
+- **Carta de Correção (CC-e) e DACCE em PDF:** formulário de registro de CC-e direto no detalhe da NF-e no painel (`/setup`), geração de **DACCE (PDF)** (`GET /v1/nfe/:id/carta-correcao/:sequencia/pdf`) e botão de download no histórico de eventos.
+- **Tela de Atualização com busca de versão e Changelog:** comparação com sufixo de revisão (`x.y.z-r`), consulta direta ao canal `leosantosfsa/nfapi@main` em modo Docker (configurável por `NFAPI_UPDATE_REPO` e `NFAPI_UPDATE_REF`) e histórico integrado em `/setup#atualizacao`.
+
+---
+
+## Modos de execução e instalação
+
+### Modo 1 — Docker / Portainer + Traefik (self-hosted)
+
+Não exige conta paga na Cloudflare: tudo roda em um único container Node.js 24 com volume persistente. Veja o guia completo em [PORTAINER.md](PORTAINER.md).
+
+| Recurso | Para quê |
+|---|---|
+| Servidor HTTP Node.js 24 (`dist/server.mjs`) | API de emissão (`/v1/...`), painel (`/setup`) e agendador periódico |
+| Transporte mTLS nativo | Conexão direta com SEFAZ e SEFIN Nacional usando a cadeia ICP-Brasil em `container/ca/` |
+| SQLite local (`/data/nfapi.sqlite`, modo WAL) | Certificado cifrado, chaves de API, emissões, numeração, auditoria e índice dos documentos |
+| Disco local (`/data/docs`) | XML autorizados, eventos, logotipo, exportações e diário de transmissões |
+
+Resumo para subir no **Portainer**:
+
+1. Gere o segredo mestre (`VAULT_SECRET`, mínimo 32 caracteres):
+   ```bash
+   openssl rand -hex 32
+   ```
+   Ele cifra o certificado A1 e é a senha de acesso ao painel `/setup`. Se for perdido, será necessário reinstalar o certificado.
+2. Crie uma stack usando [`portainer-stack.yml`](portainer-stack.yml) (imagem `ghcr.io/leosantosfsa/nfapi:latest` + labels Traefik) ou [`docker-compose.yml`](docker-compose.yml) (build local expondo a porta `8080`).
+3. Configure as variáveis principais:
+   - `VAULT_SECRET`: segredo gerado acima;
+   - `NFAPI_HOST`: domínio HTTPS configurado no Traefik (ex.: `nfapi.suaempresa.com.br`);
+   - `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT`, `TRAEFIK_CERTRESOLVER` (opcionais, padrões `traefik`, `websecure`, `letsencrypt`);
+   - `NFAPI_UPDATE_REPO` e `NFAPI_UPDATE_REF` (opcionais, padrões `leosantosfsa/nfapi` e `main`).
+4. Acesse `https://<seu-dominio>/setup`, entre com o `VAULT_SECRET`, envie o certificado A1 (`.pfx`), rode o **teste de conexão**, cadastre as **séries** de NF-e/NFC-e e crie uma **Chave de API**.
+
+### Modo 2 — Cloudflare Workers (original)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Quevenapp/nfapi/tree/main/vault)
 
-> **Docker / Portainer (self-hosted):** para rodar fora da Cloudflare usando Node.js, SQLite e volume local, veja [PORTAINER.md](PORTAINER.md).
-
-## O que é criado na sua conta
+O passo a passo completo do modo Cloudflare original, com gerador do segredo, está em **<https://nfapi.queven.app/instalar>**.
 
 | Recurso | Para quê |
 |---|---|
@@ -15,46 +61,33 @@ O cofre é o emissor de notas fiscais do [NFapi](https://github.com/Quevenapp/nf
 | Banco D1 `nfapi-cofre` | Certificado cifrado, chaves de API, emissões, numeração, auditoria e índice dos documentos |
 | Bucket R2 `nfapi-cofre-docs` | XML autorizados, eventos e o diário de transmissões |
 
-O Container exige o plano **Workers Paid** (US$ 5/mês) na sua conta Cloudflare.
+> O Container na Cloudflare exige o plano **Workers Paid** (US$ 5/mês). Ao fazer o deploy pelo botão, preencha `VAULT_SECRET`, deixe **Proteger com Cloudflare Access** desligado e, no painel `/setup`, configure certificado, séries, chaves de API e o gatilho de atualização.
 
-## Instalação
+Em qualquer modo, a produção começa **bloqueada**: o cofre só emite em homologação até você liberar no painel.
 
-O passo a passo completo, com gerador do segredo, está em **<https://nfapi.queven.app/instalar>**. Em resumo:
+---
 
-1. Gere o segredo do cofre (`VAULT_SECRET`) na página acima, ou com o comando abaixo, e guarde-o em local seguro:
+## Painel (`/setup`)
 
-   ```bash
-   openssl rand -hex 32
-   ```
+O painel é a tela de trabalho e configuração do emitente:
 
-   Ele cifra o certificado e é a senha do painel. Se for perdido, será preciso reinstalar o certificado.
-2. Clique em **Deploy to Cloudflare**. No campo `VAULT_SECRET`, apague o que o navegador tiver preenchido sozinho e cole o segredo. Deixe **Proteger com Cloudflare Access** desligado.
-3. Abra `https://<seu-cofre>/setup`, entre com o segredo e:
-   - em **Configuração**, envie o arquivo `.pfx` do certificado A1 e a senha dele, rode o **teste de conexão** (consulta os serviços de homologação) e, para NF-e e NFC-e, cadastre as **séries** (com o número da próxima nota);
-   - em **Chaves de API**, crie uma chave para cada sistema que vai emitir;
-   - em **Atualização**, configure o **gatilho de atualização** (veja abaixo); enquanto ele faltar, a Visão geral avisa.
+- **Visão geral:** notas do período por modelo e situação, valor autorizado por dia, notas recebidas e alertas (certificado perto de vencer, notas sem resposta, NFC-e em contingência, consulta bloqueada, versão nova).
+- **Notas emitidas:** filtros por período, modelo, situação e ambiente, além de busca por número, chave de acesso, referência, nome ou documento do destinatário. Cada nota exibe os dados completos, retornos do governo, download de arquivos (**XML**, eventos, **DANFE**, **DANFCE**, **DANFSe v2.0** e **DACCE em PDF**), **registro de Carta de Correção (CC-e)** direto no detalhe da NF-e e cancelamento.
+- **Relatórios e exportação:** totais do período com impostos, agrupamentos por CFOP, natureza, destinatário e fornecedor, além de exportação em ZIP dos XML com planilha `.xlsx` para o contador.
+- **Notas recebidas:** status da distribuição DF-e no Ambiente Nacional, listagem filtrável, histórico de eventos/manifestações, XML/DANFE completo e manifestação do destinatário.
+- **Configuração, Chaves de API, Atualização e Atividade:** instalação do `.pfx`, autoteste mTLS, liberação de produção, cadastro de séries, logotipo, distribuição DF-e, gestão de chaves de API, **busca de versão publicada + Changelog** e trilha de auditoria.
 
-A produção começa **bloqueada**: o cofre só emite em homologação até você liberar no painel.
+As notas emitidas antes da versão `0.10.0` não tinham o destinatário indexado para busca; o cofre lê os XML arquivados aos poucos quando o painel é aberto.
 
-## Painel
+---
 
-O painel (`/setup`) é a tela de trabalho do emitente, além de ser onde o cofre é configurado:
-
-- **Visão geral.** As notas do período por documento e situação, o valor autorizado por dia, as notas recebidas e a lista do que precisa de atenção: certificado perto de vencer, notas sem resposta, NFC-e em contingência, consulta bloqueada, versão nova.
-- **Notas emitidas.** Listagem com filtro por período, documento, situação e ambiente, e busca por número, chave de acesso, referência, nome ou documento do destinatário. Cada nota abre com os dados, as mensagens do governo, os arquivos (XML, eventos, DANFE em PDF) e o cancelamento.
-- **Relatórios e exportação.** Os totais do período com os impostos, por CFOP, natureza, destinatário e fornecedor, e o botão que gera o ZIP dos XML com a planilha para o contador.
-- **Notas recebidas.** O estado da consulta ao Ambiente Nacional, a listagem com os mesmos filtros e, em cada nota, os eventos, o histórico de manifestações, os arquivos e a manifestação do destinatário.
-- **Configuração, Chaves de API, Atualização e Atividade.** O que antes ficava na tela única.
-
-As notas emitidas antes da versão 0.10.0 não tinham o destinatário gravado para a busca; o cofre o lê dos XML arquivados, aos poucos, quando o painel é aberto.
-
-## API
+## API (`/v1/...`)
 
 Todas as chamadas levam a chave de API em `Authorization: Bearer nfapi_...`.
 
-O contrato completo (OpenAPI 3.1), com todos os campos e exemplos, está em [`docs/openapi.json`](docs/openapi.json) e é servido pelo próprio cofre em `GET /v1/openapi.json`, sempre na versão instalada.
+O contrato completo (OpenAPI 3.1), com todos os campos e exemplos, está em [`docs/openapi.json`](docs/openapi.json) e é servido pelo próprio cofre em `GET /v1/openapi.json`.
 
-Os três documentos têm o mesmo desenho; `{doc}` é `nfse`, `nfe` (modelo 55) ou `nfce` (modelo 65):
+Os três documentos seguem o mesmo desenho (`{doc}` é `nfse`, `nfe` modelo 55 ou `nfce` modelo 65):
 
 | Rota | O que faz |
 |---|---|
@@ -64,17 +97,19 @@ Os três documentos têm o mesmo desenho; `{doc}` é `nfse`, `nfe` (modelo 55) o
 | `GET /v1/{doc}/:id/xml` | Baixa o XML autorizado |
 | `POST /v1/{doc}/:id/cancelar` | Cancela |
 | `POST /v1/{doc}/:id/consultar` | NF-e e NFC-e: consulta a SEFAZ e fecha uma emissão que ficou sem resposta |
-| `POST /v1/nfe/:id/carta-correcao` | NF-e: registra uma carta de correção |
+| `POST /v1/nfe/:id/carta-correcao` | NF-e: registra uma carta de correção (CC-e) |
+| `GET /v1/nfe/:id/carta-correcao/:sequencia/pdf` | NF-e: DACCE em PDF da carta de correção |
 | `GET /v1/nfe/:id/danfe` | NF-e: DANFE em PDF (A4) |
+| `GET /v1/nfse/:id/danfse` | NFS-e: DANFSe v2.0 em PDF (A4) |
 | `GET /v1/nfce/:id/cupom` | NFC-e: conteúdo do DANFE NFC-e em JSON, para imprimir na bobina |
 | `GET /v1/nfce/:id/danfce` | NFC-e: DANFE NFC-e em PDF, na largura da bobina (`?largura=80` ou `58`) |
 | `GET /v1/cofre/logotipo` | Logotipo cadastrado no cofre, para o sistema do caixa imprimir no cupom |
-| `GET /v1/nfe-recebidas` | Notas que outras empresas emitiram contra o CNPJ do titular (`?depois=` lê só o que mudou) |
+| `GET /v1/nfe-recebidas` | Notas emitidas contra o CNPJ do titular (`?depois=` lê só o que mudou) |
 | `POST /v1/nfe-recebidas/:id/manifestar` | Manifestação do destinatário: ciência, confirmação, desconhecimento ou operação não realizada |
 | `GET /v1/nfe-recebidas/:id/xml` e `/danfe` | XML completo e DANFE da nota recebida, depois da manifestação |
 | `GET /v1/distribuicao` | Onde a consulta das notas recebidas parou e quando sai a próxima |
 | `GET /v1/notas` | Notas emitidas dos três documentos, com filtro por período, documento, situação e busca |
-| `GET /v1/relatorios/notas` | Totais de um período: por situação, dia, CFOP, natureza e destinatário, com os impostos |
+| `GET /v1/relatorios/notas` | Totais de um período: por situação, dia, CFOP, natureza e destinatário, com impostos |
 | `POST /v1/exportacoes` | Exporta os XML de um período num ZIP, com planilha de resumo, por link que expira |
 | `POST /v1/inutilizacoes` | NF-e e NFC-e: inutiliza uma faixa de numeração (extinta em SP, AC e BA) |
 | `GET /v1/series` | Séries cadastradas e o próximo número de cada uma |
@@ -84,34 +119,36 @@ Os três documentos têm o mesmo desenho; `{doc}` é `nfse`, `nfe` (modelo 55) o
 ### NF-e e NFC-e
 
 - **O cofre não calcula imposto.** O seu sistema informa bases, alíquotas e valores de cada item; o cofre numera, monta o XML, soma os totais, assina, transmite e arquiva a nota com o protocolo.
-- **Séries cadastradas.** A NF-e e a NFC-e só são emitidas em séries cadastradas no painel do cofre, onde se informa o número da próxima nota (para quem já emitia por outro sistema). O pedido escolhe a série; na NFC-e, o usual é uma série por caixa.
+- **Séries cadastradas.** A NF-e e a NFC-e só são emitidas em séries cadastradas no painel do cofre, onde se informa o número da próxima nota. O pedido escolhe a série; na NFC-e, o usual é uma série por caixa.
 - **Sem lacunas por rejeição.** Nota rejeitada não existe para a SEFAZ: o número volta para a série.
-- **UFs atendidas.** NF-e: SP e as UFs autorizadas pela SVRS (AC, AL, AP, CE, DF, ES, PA, PB, PI, RJ, RN, RO, RR, SC, SE, TO). NFC-e: SP. `GET /v1/cofre` devolve a lista da versão instalada.
-- **Reforma tributária.** O grupo de IBS e CBS (`impostos.ibsCbs`) já é exigido do regime normal em homologação; o cofre o repassa como informado e soma os totais. Cobre alíquota reduzida, diferimento, devolução de tributo, tributação regular, compras governamentais, IBS e CBS do Simples Nacional, estorno de crédito e crédito presumido, além do Imposto Seletivo (`impostos.impostoSeletivo`). Ainda fora: regime monofásico (combustíveis), transferência de crédito, ajuste de competência e crédito presumido da Zona Franca de Manaus. O valor da nota (`vNF`) ainda não inclui IBS, CBS nem Imposto Seletivo.
-- **Exportação e importação.** Na exportação, o destinatário vai com `idEstrangeiro` e endereço no exterior (`uf: "EX"`, `codigoMunicipio: "9999999"`, `codigoPais`), a nota leva `exportacao` (UF e local de embarque) e o item pode levar `exportacao` (drawback e exportação indireta). Na importação, o item leva `importacao` (a declaração de importação com as adições) e `impostos.ii`.
-- **Cupom da NFC-e.** `GET /v1/nfce/:id/cupom` devolve o conteúdo do DANFE NFC-e já organizado: as divisões na ordem do manual oficial, os dizeres obrigatórios, os itens em campos, os totais e pagamentos como pares de rótulo e valor, a chave de acesso e o texto do QR Code. O sistema do caixa transforma isso na impressão da bobina (58 ou 80 mm); o cofre não conhece impressora.
-- **DANFE e DANFE NFC-e em PDF.** O cofre gera os dois a partir do XML arquivado, a cada pedido, sem guardar o PDF. O DANFE da NF-e sai em A4, com canhoto, código de barras da chave, duplicatas, transportador e folhas de continuação quando os itens não cabem; a nota cancelada leva a marca CANCELADA e a de homologação, SEM VALOR FISCAL. O DANFE NFC-e sai na largura da bobina, com um ponto do PDF por ponto da impressora térmica (576 de largura para 80 mm, 384 para 58 mm): convertido em imagem nessa largura, o QR Code fica com módulos inteiros. Os totais de IBS, CBS e Imposto Seletivo saem nas informações complementares do DANFE, porque o leiaute oficial ainda não tem campos para eles.
-- **Logotipo.** O emitente envia a imagem (PNG ou JPEG, até 300 KB) no painel do cofre; ela entra nos dois PDFs e fica disponível em `GET /v1/cofre/logotipo`.
-- **Ainda não há:** impressão da carta de correção, contingência da NF-e (SVC) e, do emitente, eventos além de cancelamento e carta de correção.
+- **UFs atendidas.** NF-e: **BA (SEFAZ-BA)**, SP e as UFs autorizadas pela SVRS (AC, AL, AP, CE, DF, ES, PA, PB, PI, RJ, RN, RO, RR, SC, SE, TO). NFC-e: **BA (SVRS)** e SP. `GET /v1/cofre` devolve a lista ativa na versão instalada.
+- **Autorizados ao XML (`<autXML>`).** O pedido aceita `autorizados` com CPF/CNPJ autorizados a baixar o XML; na Bahia (`uf = "BA"`), quando não informado, o cofre inclui automaticamente o CNPJ da SEFAZ-BA (`13937073000156`) exigido pelo webservice (`cStat 486`).
+- **Reforma tributária.** O grupo de IBS e CBS (`impostos.ibsCbs`) já é exigido do regime normal em homologação; o cofre repassa como informado e soma os totais. Cobre alíquota reduzida, diferimento, devolução de tributo, tributação regular, compras governamentais, IBS e CBS do Simples Nacional, estorno de crédito e crédito presumido, além do Imposto Seletivo (`impostos.impostoSeletivo`). Ainda fora: regime monofásico (combustíveis), transferência de crédito, ajuste de competência e crédito presumido da Zona Franca de Manaus. O valor da nota (`vNF`) ainda não inclui IBS, CBS nem Imposto Seletivo.
+- **Exportação e importação.** Na exportação, o destinatário vai com `idEstrangeiro` e endereço no exterior (`uf: "EX"`, `codigoMunicipio: "9999999"`, `codigoPais`), a nota leva `exportacao` (UF e local de embarque) e o item pode levar `exportacao` (drawback e exportação indireta). Na importação, o item leva `importacao` (DI com adições) e `impostos.ii`.
+- **Cupom e PDFs.** O cofre gera sob demanda a partir dos XML arquivados:
+  - **DANFE NF-e (A4):** canhoto, código de barras, duplicatas, transportador, folhas de continuação, marca d'água `CANCELADA` / `SEM VALOR FISCAL` e totais de IBS/CBS/IS nas informações complementares;
+  - **DACCE CC-e (A4):** documento auxiliar da Carta de Correção Eletrônica com chave, protocolo, evento, correção e condições de uso;
+  - **DANFE NFC-e (58 mm ou 80 mm):** PDF na largura térmica da bobina ou cupom estruturado em JSON (`GET /v1/nfce/:id/cupom`);
+  - **DANFSe v2.0 (A4):** documento auxiliar da NFS-e Nacional com QR Code e todos os quadros oficiais.
+- **Logotipo.** O emitente envia PNG ou JPEG (até 300 KB) no painel; a imagem entra nos PDFs e fica disponível em `GET /v1/cofre/logotipo`.
+- **Ainda não há:** contingência da NF-e (SVC) e, do emitente, eventos além de cancelamento e carta de correção.
 
 ### Contingência da NFC-e
 
-Cobre o caso em que a SEFAZ não responde e a loja continua com internet. O certificado segue só no cofre: se a loja ficar sem internet, o caixa não alcança o cofre e não há emissão.
+Cobre o caso em que a SEFAZ não responde e a loja continua com internet. O certificado segue protegido no cofre: se a loja ficar sem internet, o caixa não alcança o cofre e não há emissão.
 
-No pedido de NFC-e, `"contingencia": "automatica"` faz o cofre esperar até 20 segundos pela SEFAZ e, sem resposta conclusiva, emitir a nota em contingência offline (tipo de emissão 9). A resposta vem com `situacao: "contingencia"`, a chave, o QR Code offline e sem protocolo: é o que o caixa imprime.
+No pedido de NFC-e, `"contingencia": "automatica"` faz o cofre esperar até 20 segundos pela SEFAZ e, sem resposta conclusiva, emitir em contingência offline (tipo de emissão 9). A resposta vem com `situacao: "contingencia"`, a chave, o QR Code offline e sem protocolo: é o que o caixa imprime.
 
-- A nota em contingência usa um número novo. A nota normal que ficou sem resposta é conferida depois; se tiver sido autorizada, o cofre a cancela por substituição (evento 110112).
+- A nota em contingência usa um número novo. A nota normal que ficou sem resposta é conferida depois; se tiver sido autorizada, o cofre a cancela por substituição (evento `110112`).
 - Enquanto a SEFAZ segue fora, as vendas seguintes saem direto em contingência, sem esperar.
-- A cada 5 minutos o cofre confere o status da SEFAZ e, quando ela volta, transmite as notas pendentes, o mesmo XML já assinado. `POST /v1/nfce/:id/consultar` tenta na hora, e `GET /v1/cofre` informa quantas notas aguardam.
-- Se a SEFAZ rejeitar a nota na transmissão, ela fica `rejeitada` com o motivo e mantém o número. O sistema corrige e reenvia com a mesma referência; a nota sai com o mesmo número e a mesma data.
+- A cada 5 minutos o cofre confere o status da SEFAZ e, quando ela volta, transmite as notas pendentes. `POST /v1/nfce/:id/consultar` tenta na hora, e `GET /v1/cofre` informa quantas aguardam.
+- Se a SEFAZ rejeitar a nota na transmissão, ela fica `rejeitada` com o motivo e mantém o número; basta corrigir e reenviar com a mesma referência.
 - `"contingencia": "forcada"` emite direto em contingência; o padrão, `"nunca"`, devolve 502.
 
-Obrigações de quem emite em contingência, que ficam com o sistema do caixa: imprimir o DANFCE com os dizeres "EMITIDA EM CONTINGÊNCIA" e "Pendente de autorização" (o cupom de `GET /v1/nfce/:id/cupom` já vem com eles, e `?via=estabelecimento` devolve a segunda via), guardar a via do estabelecimento (ou o XML, conforme a regra da UF) e respeitar o prazo legal de transmissão, que é o fim do primeiro dia útil seguinte.
-
-Um pedido de NFC-e:
+Exemplo de emissão de NFC-e:
 
 ```bash
-curl -X POST https://SEU-COFRE.workers.dev/v1/nfce \
+curl -X POST https://SEU-COFRE/v1/nfce \
   -H "Authorization: Bearer nfapi_SUA_CHAVE" \
   -H "Content-Type: application/json" \
   -d '{
@@ -130,42 +167,27 @@ curl -X POST https://SEU-COFRE.workers.dev/v1/nfce \
   }'
 ```
 
-A resposta traz `chaveAcesso`, `protocolo`, `numero`, `valor` e, na NFC-e, `qrCode` e `urlConsulta`. Um exemplo de NF-e está no contrato.
+A resposta traz `chaveAcesso`, `protocolo`, `numero`, `valor` e, na NFC-e, `qrCode` e `urlConsulta`.
 
 ### NF-e recebidas
 
-O cofre baixa do Ambiente Nacional da NF-e as notas que outras empresas emitiram contra o CNPJ do certificado (distribuição de DF-e) e registra a manifestação do destinatário. Tem de ser o cofre, porque as duas coisas exigem o certificado.
+O cofre baixa do Ambiente Nacional da NF-e (distribuição de DF-e) as notas emitidas contra o CNPJ do certificado e registra a manifestação do destinatário.
 
-> Estado desta parte: os pedidos e a leitura das respostas seguem as notas técnicas 2014.002 (v1.40) e 2020.001 e estão cobertos por testes com um Ambiente Nacional simulado. No serviço real, só a consulta por sequência foi exercitada: em 17/11/2026 um cofre publicado (0.9.0) baixou em produção os documentos de um CNPJ, com as notas completas. A manifestação, a consulta por chave e a busca por NSU ainda não tiveram teste real.
-
-- **Como liga.** No painel do cofre, em "Notas recebidas", o emitente informa a UF do estabelecimento e escolhe se o cofre consulta sozinho. Vem desligado.
-- **O cofre é o dono da sequência.** O Ambiente Nacional entrega os documentos numa sequência (NSU) e bloqueia por uma hora o CNPJ que consulta fora dela ou antes da hora. Por isso o último NSU e o horário da próxima consulta ficam só no cofre: o seu sistema lê o que já chegou, e não manda consultar.
-- **Quando outro programa consulta o mesmo CNPJ** (o sistema do contador, um ERP antigo). A nota técnica pede que todos sigam a mesma sequência, e o bloqueio (656) vale para o CNPJ inteiro: um pode atrasar o outro em uma hora. Se o bloqueio devolver um NSU à frente do que o cofre conhece, ele segue desse número e busca um a um, pelo NSU, os documentos que ficaram para trás (cerca de 12 por hora, até 500 pendentes), mesmo com a consulta automática desligada. `documentosARecuperar`, em `GET /v1/distribuicao` e no painel, mostra quantos faltam. Com outro programa já registrando a ciência, deixe a ciência automática desligada.
-- **Ritmo.** O cofre baixa em lotes de 50 até alcançar o último documento e então espera uma hora, que é a regra do serviço. A primeira consulta traz o que o Ambiente Nacional ainda guarda do CNPJ, que são os documentos dos últimos 90 dias; o que é mais antigo não vem por este serviço.
-- **Primeiro o resumo, depois o XML.** O destinatário recebe de início só o resumo da nota (emitente, valor, data, situação). O XML completo é liberado depois da manifestação: ciência, confirmação ou operação não realizada.
-- **Leitura pelo seu sistema.** `GET /v1/nfe-recebidas?depois=N` devolve as notas em ordem de `sequencia`, que cresce a cada mudança (o XML chegou, a nota foi cancelada, foi manifestada). Guarde `ultimaSequencia` e passe na leitura seguinte. `papel` diz se o titular é o `destinatario` ou um `terceiro` (transportador ou autorizado a baixar o XML).
-- **Manifestação.** `POST /v1/nfe-recebidas/:id/manifestar` com `tipo` (`ciencia`, `confirmacao`, `desconhecimento`, `nao_realizada`); a operação não realizada pede `justificativa`. `POST /v1/nfe-recebidas/manifestar` faz o mesmo pela chave de acesso, até de nota que o cofre ainda não recebeu. Repetir a mesma manifestação não envia nada de novo. A conclusiva pode ser trocada (vale a última), com até dois registros de cada tipo. Depois de uma manifestação que libera o XML, o cofre já tenta baixá-lo pela chave.
-- **Ciência automática.** Opção do painel, desligada por padrão: o cofre registra a ciência da operação de cada nota nova, o que libera o XML sem ninguém pedir. É um evento fiscal em nome da empresa (declara que ela sabe da nota, sem confirmar a operação).
-- **Consulta por chave.** `POST /v1/distribuicao/consultar-chave` busca uma nota específica dos últimos 90 dias. O serviço aceita 20 por hora; o cofre para em 18.
-- **Tudo o que chegou.** `GET /v1/distribuicao/documentos` lista os documentos na ordem de chegada, inclusive os que não são nota recebida, como a manifestação que um cliente registrou numa nota emitida pelo titular.
-- **Ainda não há:** aviso (webhook) quando chega nota, e CT-e ou NFS-e recebidos.
+- **Como liga:** em "Notas recebidas" no painel, informe a UF e ative a consulta automática (desligada por padrão).
+- **Sequência (NSU):** o Ambiente Nacional bloqueia por 1 hora consultas fora da sequência ou antes do prazo; o cofre controla o último NSU e recupera documentos perdidos caso outro sistema consulte o mesmo CNPJ.
+- **Resumo e XML:** inicialmente chega o resumo; o XML completo é liberado após manifestação (`POST /v1/nfe-recebidas/:id/manifestar`: `ciencia`, `confirmacao`, `desconhecimento`, `nao_realizada`) ou pela opção **ciência automática**.
+- **Consulta por chave e leitura incremental:** `POST /v1/distribuicao/consultar-chave` busca uma nota dos últimos 90 dias (limite próprio de 18/hora) e `GET /v1/nfe-recebidas?depois=N` lê só as novidades por `sequencia`.
+- **Ainda não há:** webhook quando chega nota, e CT-e ou NFS-e recebidos.
 
 ### Relatórios e exportação por período
 
-Servem para acompanhar o mês e para mandar os arquivos ao contador. Estão também no painel, em "Relatórios e exportação".
+- **Relatório:** `GET /v1/relatorios/notas?ambiente=producao&de=2026-11-01&ate=2026-11-30` soma as notas emitidas e recebidas em janelas de até 366 dias, com totais por situação, dia, CFOP, natureza, destinatário e impostos.
+- **Exportação:** `POST /v1/exportacoes` gera ZIP em partes de até 400 arquivos e planilha `.xlsx` com links temporários (validade de 30 minutos; exportação expira em 24 horas).
 
-- **Relatório.** `GET /v1/relatorios/notas?ambiente=producao&de=2026-11-01&ate=2026-11-30` soma as notas pelo dia de emissão (até 366 dias): por situação, por dia, por CFOP, por natureza e por destinatário, com os totais de ICMS, ICMS ST, FCP, IPI, PIS, COFINS, II, ISS, IBS, CBS e Imposto Seletivo. Só a nota autorizada entra nos totais fiscais.
-- **De onde vêm os impostos.** Dos XML arquivados. O cofre lê cada nota uma vez e guarda o resumo; `notasPorLer` diz quantas faltam (até 150 por pedido), e enquanto não for zero os totais estão incompletos. IBS e CBS da NFS-e ainda não são lidos.
-- **Notas recebidas no relatório.** Entram as autorizadas em que o titular é o destinatário; os impostos somam só as que já têm o XML completo.
-- **Exportação.** `POST /v1/exportacoes` com `ambiente`, `de`, `ate` e, se quiser, `incluir` (`nfse`, `nfe`, `nfce`, `eventos`, `inutilizacoes`, `recebidas`). A resposta traz os links de download: o ZIP em partes de até 400 arquivos e a planilha `.xlsx`, que também vai dentro da primeira parte. Os eventos acompanham a nota, seja qual for a data deles; nota rejeitada não tem XML fiscal e aparece só na planilha.
-- **Links com prazo.** Cada link vale 30 minutos e não leva chave de API: é para o navegador do usuário baixar direto do cofre. `GET /v1/exportacoes/:id` devolve links novos. A exportação some 24 horas depois de criada.
-- **Por que em partes.** O Worker tem limite de operações por requisição, então o ZIP é escrito durante o download, parte a parte, e nada fica montado no cofre além da lista dos arquivos e da planilha.
-- **Pastas do ZIP.** `emitidas/nfe`, `emitidas/nfce`, `emitidas/nfse` (cada uma com `eventos/`; a NFS-e com `dps/`), `inutilizacoes`, `recebidas` (com `resumos/`, `eventos/` e `manifestacoes/`).
-
-### NFS-e
+### NFS-e (Padrão Nacional)
 
 ```bash
-curl -X POST https://SEU-COFRE.workers.dev/v1/nfse \
+curl -X POST https://SEU-COFRE/v1/nfse \
   -H "Authorization: Bearer nfapi_SUA_CHAVE" \
   -H "Content-Type: application/json" \
   -d '{
@@ -179,46 +201,33 @@ curl -X POST https://SEU-COFRE.workers.dev/v1/nfse \
   }'
 ```
 
-- **`ambiente`**: `homologacao` (padrão) ou `producao`.
-- **`referencia`**: o identificador do pedido no seu sistema. Reenviar a mesma referência nunca gera duas notas; se a primeira tentativa ficou sem resposta do governo, o cofre consulta antes de reenviar. A mesma referência com conteúdo diferente é recusada (`referencia_com_conteudo_diferente`); só uma nota rejeitada pode ser reenviada corrigida com a mesma referência. Vale para os três documentos.
-- A numeração da DPS é controlada pelo cofre, por série. O emitente é sempre o titular do certificado instalado.
-- Erros vêm como `{ "erro": { "codigo": "...", "mensagem": "..." } }`. Quando o governo rejeita a nota, o corpo traz também a emissão, com as mensagens recebidas.
-- Uma chave criada como **somente homologação** nunca emite nem cancela em produção, mesmo com a produção liberada.
+- **Idempotência por `referencia`:** reenviar a mesma referência nunca duplica nota nos três documentos; se mudou o conteúdo, devolve `referencia_com_conteudo_diferente` (apenas notas rejeitadas podem ser corrigidas com a mesma referência).
+- **Homologação NT 009:** no leiaute `1.01-nt009` de homologação, a DPS já envia `<indDest>0</indDest>` automaticamente.
+- **DANFSe PDF:** após autorização, `GET /v1/nfse/:id/danfse` gera o PDF oficial v2.0.
+- **Cancelamento:** `POST /v1/nfse/:id/cancelar` com `{ "motivo": "erro_emissao", "justificativa": "..." }`.
 
-Cancelamento:
+Os schemas completos de validação ficam em [`src/nfse/schema.ts`](src/nfse/schema.ts) e [`src/nfe/schema.ts`](src/nfe/schema.ts).
 
-```bash
-curl -X POST https://SEU-COFRE.workers.dev/v1/nfse/ID_DA_EMISSAO/cancelar \
-  -H "Authorization: Bearer nfapi_SUA_CHAVE" \
-  -H "Content-Type: application/json" \
-  -d '{ "motivo": "erro_emissao", "justificativa": "Nota emitida com o valor incorreto" }'
-```
-
-Os campos aceitos estão no contrato; os schemas que os validam ficam em [`src/nfse/schema.ts`](src/nfse/schema.ts) e [`src/nfe/schema.ts`](src/nfe/schema.ts).
+---
 
 ## Atualização
 
-O governo muda regras, endereços e leiautes com frequência. As correções são publicadas no canal estável do NFapi (branch `cofre-estavel`), e o painel avisa quando há uma versão nova.
+A aba **Atualização** (`/setup#atualizacao`) exibe a versão instalada, a versão publicada, o canal ativo, o botão **Buscar nova versão** e o **Changelog** resumido das mudanças:
 
-Para atualizar com um clique, crie o gatilho uma única vez:
+- **Em Docker / Portainer (self-hosted):** o cofre consulta por padrão `leosantosfsa/nfapi@main` (customizável com `NFAPI_UPDATE_REPO` e `NFAPI_UPDATE_REF`). Quando houver versão mais nova publicada, atualize a stack no Portainer com **Update the stack → Re-pull image and redeploy**. As migrations do SQLite rodam automaticamente ao iniciar o container.
+- **Em Cloudflare Workers:** consulta `Quevenapp/nfapi@cofre-estavel`. Com o Deploy Hook configurado em **Atualização**, o botão **Atualizar agora** dispara o build na Cloudflare e [`tools/atualizar.mjs`](tools/atualizar.mjs) aplica a versão nova preservando recursos, banco e variáveis (pode ser ajustado com `NFAPI_ATUALIZAR=0`, `NFAPI_REPO` e `NFAPI_CANAL`).
 
-1. No painel do Cloudflare, abra **Workers & Pages** e selecione o Worker do cofre.
-2. Em **Configurações > Compilações > Ganchos de implantação** (em inglês, Settings > Builds > Deploy Hooks), clique em **Adicionar**, dê um nome ao gancho, escolha a branch `main` e salve.
-3. Copie a URL que aparece abaixo do gancho e cole na seção **Atualização** do painel do cofre.
-
-O botão **Atualizar** dispara um build no Cloudflare e a tela passa a mostrar o andamento: pedido enviado, build em curso e versão nova no ar, o que costuma levar de um a três minutos. Quando termina, o painel avisa em qualquer tela e mostra o botão **Recarregar a página**; a página recarregada pede o segredo de novo, porque ele não fica guardado no navegador. O cofre não enxerga o build do Cloudflare: ele sabe que terminou quando quem responde já é a versão nova. Se nada mudar em dez minutos, a tela avisa que o build está demorando e manda conferir o registro dele no painel do Cloudflare.
-
-No começo do build, [`tools/atualizar.mjs`](tools/atualizar.mjs) baixa a versão publicada e a instala por cima; o nome do Worker, o banco, o bucket e tudo o que está guardado neles são preservados. Sem o gatilho, o mesmo resultado se obtém refazendo o deploy pelo painel do Cloudflare.
-
-A atualização instala código publicado em `Quevenapp/nfapi`, que é aberto e pode ser conferido antes. Ela só acontece quando você dispara. Quem mantém um fork próprio pode desligá-la com a variável de build `NFAPI_ATUALIZAR=0`, ou apontar para outro repositório com `NFAPI_REPO` e `NFAPI_CANAL`.
+---
 
 ## Segurança
 
-- O certificado é gravado cifrado (AES-GCM) com chave derivada do `VAULT_SECRET`; a senha do `.pfx` não é guardada.
+- O certificado A1 é gravado cifrado (AES-GCM) com chave derivada do `VAULT_SECRET`; a senha do `.pfx` nunca é armazenada.
 - O cofre só assina documentos cujo emitente é o titular do certificado e só transmite para endereços `*.gov.br`.
-- As chaves de API são guardadas como hash; o valor aparece uma única vez, na criação, e cada chave pode ser revogada no painel.
-- Toda troca com o governo fica gravada no seu R2, e toda operação, na trilha de auditoria.
-- A URL do gatilho de atualização fica cifrada no cofre.
+- As chaves de API são armazenadas apenas como hash; o segredo completo é exibido uma única vez na criação e pode ser revogado a qualquer momento.
+- Toda troca com o governo é registrada em arquivo no R2 (Cloudflare) ou em `/data/docs` (Docker), e toda ação administrativa entra na trilha de auditoria.
+- Em Cloudflare Workers, a URL do gatilho de atualização também fica guardada cifrada.
+
+---
 
 ## Desenvolvimento
 
@@ -227,11 +236,33 @@ pnpm install
 ```
 
 ```bash
+pnpm typecheck
 pnpm test
 ```
+
+Para rodar ou compilar localmente no runtime Node.js / Docker:
+
+```bash
+pnpm build:node
+pnpm start:node
+```
+
+Para testar o Worker Cloudflare localmente:
 
 ```bash
 pnpm dev
 ```
 
-`pnpm testar-certificado caminho/certificado.pfx` verifica, nesta máquina, se um certificado A1 é aceito pelos serviços de homologação.
+Para validar um certificado A1 contra os serviços de homologação na máquina local:
+
+```bash
+pnpm testar-certificado caminho/certificado.pfx
+```
+
+---
+
+## Créditos e Licença
+
+- **Autor original:** [**Quevenapp**](https://github.com/Quevenapp/nfapi) — arquitetura base do Cofre NFapi, motor fiscal NF-e/NFC-e/NFS-e, assinatura XML, distribuição DF-e, relatórios, exportações e painel administrativo.
+- **Adaptação e extensões (`v0.11.2-1`):** [`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi) — runtime Docker/Portainer + Traefik (SQLite, volume local, mTLS Node.js, GHCR), suporte SEFAZ-BA e NFC-e BA, ajuste NT 009 da NFS-e, DANFSe v2.0 PDF, formulário de CC-e + DACCE PDF e busca de versão/Changelog na tela de Atualização.
+- **Licença:** MIT.
