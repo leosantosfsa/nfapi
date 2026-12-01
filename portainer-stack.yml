@@ -1,0 +1,45 @@
+services:
+  nfapi:
+    image: ghcr.io/leosantosfsa/nfapi:latest
+    restart: unless-stopped
+    environment:
+      VAULT_SECRET: ${VAULT_SECRET:?Defina VAULT_SECRET com pelo menos 32 caracteres}
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      DATA_DIR: /data
+      PUBLIC_URL: https://${NFAPI_HOST:?Defina NFAPI_HOST, ex: nfapi.seudominio.com.br}
+      TRUST_PROXY: "true"
+      CRON_INTERVAL_MS: ${CRON_INTERVAL_MS:-300000}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - nfapi_data:/data
+    networks:
+      - traefik_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.nfapi.rule=Host(`${NFAPI_HOST:?Defina NFAPI_HOST, ex: nfapi.seudominio.com.br}`)"
+      - "traefik.http.routers.nfapi.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.nfapi.tls=true"
+      - "traefik.http.routers.nfapi.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.nfapi.loadbalancer.server.port=8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  nfapi_data:
+
+networks:
+  traefik_net:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}

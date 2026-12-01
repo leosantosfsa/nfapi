@@ -129,6 +129,7 @@ export function registrarAtualizacao(app: Hono<Ctx>, callFetch: typeof fetch) {
 		return c.json({
 			...(await estadoDaAtualizacao(c, callFetch, c.req.query("verificar") === "1")),
 			gatilhoConfigurado: (await lerGatilho(c)) !== null,
+			...(c.env.SELF_HOSTED ? { suportaGatilho: false } : {}),
 			canal: `${CANAL.repo}@${CANAL.ref}`,
 			/** Build que respondeu: a página aberta compara com o que ela carregou para saber se ficou velha. */
 			implantacao: implantacaoAtual(c),

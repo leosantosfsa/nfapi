@@ -1,6 +1,9 @@
 node_modules/
 .wrangler/
 .dev.vars
+.env
+.data/
+dist/
 *.log
 
 # Tipos gerados por "wrangler types"

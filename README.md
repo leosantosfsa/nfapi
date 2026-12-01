@@ -4,6 +4,8 @@ O cofre é o emissor de notas fiscais do [NFapi](https://github.com/Quevenapp/nf
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Quevenapp/nfapi/tree/main/vault)
 
+> **Docker / Portainer (self-hosted):** para rodar fora da Cloudflare usando Node.js, SQLite e volume local, veja [PORTAINER.md](PORTAINER.md).
+
 ## O que é criado na sua conta
 
 | Recurso | Para quê |

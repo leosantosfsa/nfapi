@@ -7,6 +7,8 @@
   "license": "MIT",
   "scripts": {
     "dev": "wrangler dev",
+    "build:node": "esbuild src/node/server.ts --bundle --platform=node --target=node24 --format=esm --packages=external --outfile=dist/server.mjs",
+    "start:node": "node dist/server.mjs",
     "deploy": "node tools/atualizar.mjs && node tools/implantar.mjs",
     "test": "vitest run && vitest run --config vitest.node.config.ts && node --test container/test/mtls.test.mjs tools/test/atualizar.test.mjs",
     "testar-certificado": "node tools/testar-certificado.mjs",
@@ -23,6 +25,7 @@
   },
   "dependencies": {
     "@cloudflare/containers": "^0.3.7",
+    "@hono/node-server": "^1.14.4",
     "@xmldom/xmldom": "^0.9.12",
     "hono": "^4.13.18",
     "node-forge": "^1.4.3",
@@ -35,6 +38,7 @@
     "@cloudflare/vitest-plugin": "^1.8.2",
     "@types/node": "^26.6.6",
     "@types/node-forge": "^1.3.14",
+    "esbuild": "^0.28.0",
     "libxml2-wasm": "^0.7.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0",

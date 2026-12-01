@@ -269,7 +269,7 @@ export const SETUP_JS = String.raw`(function () {
 		});
 		if (r.recebidas.semXml > 0) item("info", plural(r.recebidas.semXml, "nota recebida só com o resumo", "notas recebidas só com o resumo"), "O XML completo chega depois da manifestação.", "#recebidas", "Ver notas");
 		if (atualizacao && atualizacao.haAtualizacao) item("info", "Versão " + atualizacao.publicada + " disponível", "Este cofre está na " + atualizacao.instalada + ".", "#atualizacao", "Atualizar");
-		if (atualizacao && !atualizacao.gatilhoConfigurado) item("warning", "Falta um passo da instalação", "Configure a atualização por um clique.", "#atualizacao", "Configurar");
+		if (atualizacao && atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) item("warning", "Falta um passo da instalação", "Configure a atualização por um clique.", "#atualizacao", "Configurar");
 		if (r.resumosPendentes > 0) item("neutral", "Organizando o histórico", plural(r.resumosPendentes, "nota antiga ainda aparece", "notas antigas ainda aparecem") + " sem o destinatário na listagem.");
 		$("vg-atencao-vazio").hidden = lista.children.length > 0;
 	}
@@ -836,7 +836,7 @@ export const SETUP_JS = String.raw`(function () {
 		var faltam = cert ? Math.floor((new Date(cert.notAfter) - Date.now()) / 86400000) : null;
 		$("top-cert").textContent = !cert ? "Sem certificado" : (faltam < 0 ? "Certificado vencido" : (faltam < 30 ? "Certificado vence em " + plural(faltam, "dia", "dias") : "Certificado válido até " + dia(cert.notAfter)));
 		$("top-cert").setAttribute("data-tone", !cert || faltam < 0 ? "danger" : (faltam < 30 ? "warning" : "success"));
-		$("nav-update").hidden = !(atualizacao && (atualizacao.haAtualizacao || !atualizacao.gatilhoConfigurado || paginaVelha()));
+		$("nav-update").hidden = !(atualizacao && (atualizacao.haAtualizacao || (atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) || paginaVelha()));
 	}
 
 	async function renderSeries() {
@@ -1001,17 +1001,22 @@ export const SETUP_JS = String.raw`(function () {
 
 	function pintarUpdate(u) {
 		atualizacao = u;
+		var suportaGatilho = u.suportaGatilho !== false;
 		var emCurso = Boolean(u.andamento && u.andamento.situacao === "em_andamento") && !paginaVelha();
 		var texto = "Versão instalada: " + u.instalada + ". ";
 		if (!u.publicada) texto += "Não foi possível consultar a versão publicada agora.";
-		else if (u.haAtualizacao) texto += "Há uma versão nova disponível: " + u.publicada + ".";
+		else if (u.haAtualizacao) {
+			texto += "Há uma versão nova disponível: " + u.publicada + ".";
+			if (!suportaGatilho) texto += " Atualize fazendo redeploy da stack no Portainer/Docker.";
+		}
 		else texto += "Este cofre está atualizado.";
 		$("update-status").textContent = texto;
 		$("update-status").className = u.haAtualizacao ? "tone-warn" : "";
 		// Sem conseguir consultar a versão publicada, o botão continua disponível.
-		$("update-run").hidden = emCurso || !(u.gatilhoConfigurado && (u.haAtualizacao || !u.publicada));
+		$("update-run").hidden = !suportaGatilho || emCurso || !(u.gatilhoConfigurado && (u.haAtualizacao || !u.publicada));
 		$("update-run").textContent = u.haAtualizacao ? "Atualizar para " + u.publicada : "Atualizar agora";
-		$("update-setup").open = !u.gatilhoConfigurado;
+		$("update-setup").hidden = !suportaGatilho;
+		$("update-setup").open = suportaGatilho && !u.gatilhoConfigurado;
 		$("update-setup").querySelector("summary").textContent = u.gatilhoConfigurado
 			? "Trocar o gatilho de atualização"
 			: "Configurar o gatilho de atualização";
