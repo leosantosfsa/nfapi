@@ -283,7 +283,11 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 
 			const atualizacaoRes = await fetch(`${baseUrl}/admin/atualizacao`, { headers: adminHeaders });
 			expect(atualizacaoRes.status).toBe(200);
-			expect(await atualizacaoRes.json()).toMatchObject({ suportaGatilho: false });
+			expect(await atualizacaoRes.json()).toMatchObject({
+				instalada: "0.11.2-1",
+				canal: "leosantosfsa/nfapi@main",
+				suportaGatilho: false,
+			});
 
 			// Cria chave de API e consulta /v1/cofre
 			const chaveRes = await fetch(`${baseUrl}/admin/chaves`, {

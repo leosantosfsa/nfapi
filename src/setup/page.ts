@@ -6,9 +6,25 @@
 // entra por textContent. Por causa da CSP, não há atributo style no HTML.
 
 import { VAULT_VERSION } from "../protocol";
+import { CHANGELOG } from "./changelog";
 
 export { SETUP_CSS } from "./estilo";
 export { SETUP_JS } from "./script";
+
+const esc = (s: string) =>
+	s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const CHANGELOG_HTML = CHANGELOG.map(
+	(entry) =>
+		`<article class="changelog-entry">
+			<div class="changelog-head">
+				<span class="badge" data-tone="${entry.versao === VAULT_VERSION ? "info" : "neutral"}">v${esc(entry.versao)}</span>
+				<span class="muted small">${esc(entry.data)}</span>
+			</div>
+			<h3 class="changelog-summary">${esc(entry.titulo)}</h3>
+			<ul class="changelog-list">${entry.itens.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+		</article>`,
+).join("");
 
 const icone = (caminhos: string) =>
 	`<svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${caminhos}</svg>`;
@@ -493,16 +509,25 @@ export const SETUP_HTML = `<!doctype html>
 				<div class="heading">
 					<div>
 						<h1>Atualização</h1>
-						<p class="muted">As versões novas do cofre entram por um clique.</p>
+						<p class="muted">Consulte se há uma nova versão publicada e acompanhe o histórico de alterações do cofre.</p>
 					</div>
 				</div>
 				<section class="card narrow" id="update-section">
+					<dl class="update-meta">
+						<dt>Versão instalada</dt>
+						<dd id="update-installed" class="mono">v${VAULT_VERSION}</dd>
+						<dt>Versão publicada</dt>
+						<dd id="update-published" class="mono">—</dd>
+						<dt>Canal</dt>
+						<dd id="update-channel" class="mono">—</dd>
+					</dl>
 					<p id="update-status"></p>
 					<div class="row">
 						<button type="button" id="update-run" class="primary" hidden>Atualizar agora</button>
-						<button type="button" id="update-check" class="secondary">Verificar novamente</button>
+						<button type="button" id="update-check" class="secondary">Buscar nova versão</button>
 					</div>
 					<p id="update-message" role="status"></p>
+					<p id="update-docker-hint" class="hint" hidden>Em instalação Docker/Portainer, após a publicação da nova imagem no GitHub Actions, faça o redeploy da stack com <strong>Re-pull image</strong>.</p>
 					<div id="update-progress" class="progress-box" hidden>
 						<h3 id="update-progress-title"></h3>
 						<div id="update-progress-bar" class="progress" aria-hidden="true"></div>
@@ -525,6 +550,13 @@ export const SETUP_HTML = `<!doctype html>
 						</form>
 						<p class="hint">Quem tem essa URL consegue disparar builds, então ela fica guardada cifrada neste cofre.</p>
 					</details>
+				</section>
+				<section class="card narrow" id="changelog-section">
+					<div class="card-head">
+						<h2>Changelog</h2>
+						<span class="badge" data-tone="info">v${VAULT_VERSION}</span>
+					</div>
+					<div class="changelog">${CHANGELOG_HTML}</div>
 				</section>
 			</section>
 

@@ -28,6 +28,8 @@ export interface AppEnv {
 	DOCS: R2Bucket;
 	VAULT_SECRET: string;
 	SELF_HOSTED?: boolean;
+	UPDATE_REPO?: string;
+	UPDATE_REF?: string;
 	/** Identificação da versão publicada no Cloudflare: muda a cada build, mesmo sem mudar a versão do cofre. */
 	CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string };
 }

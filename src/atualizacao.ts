@@ -7,14 +7,17 @@
 // uma vez no painel do Cloudflare e guarda aqui (cifrada).
 
 import type { Context, Hono } from "hono";
-import type { Ctx } from "./app";
+import type { AppEnv, Ctx } from "./app";
 import { decryptJson, encryptJson } from "./crypto";
 import { VAULT_VERSION } from "./protocol";
 import * as store from "./store";
 
-/** De onde vêm as versões publicadas. */
+/** De onde vêm as versões publicadas no Cloudflare. */
 export const CANAL = { repo: "Quevenapp/nfapi", ref: "cofre-estavel", dir: "vault" } as const;
+/** Canal padrão quando o cofre roda em modo self-hosted (Docker / Portainer). */
+export const CANAL_SELF_HOSTED = { repo: "leosantosfsa/nfapi", ref: "main", dir: "" } as const;
 
+const VERSAO_RE = /^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/;
 const HOOK_RE = /^https:\/\/api\.cloudflare\.com\/client\/v4\/workers\/builds\/deploy_hooks\/[A-Za-z0-9_-]{8,128}$/;
 const CACHE_MS = 10 * 60 * 1000;
 
@@ -22,31 +25,54 @@ type C = Context<Ctx>;
 const fail = (c: C, status: 400 | 409 | 502, code: string, message: string) =>
 	c.json({ error: { code, message } }, status);
 
-/** Compara versões "x.y.z". Positivo quando `a` é mais nova que `b`. */
+function partesVersao(versao: string): [number, number, number, number] {
+	const m = VERSAO_RE.exec(versao.trim());
+	if (!m) {
+		const nums = versao.split(/[.-]/).map((n) => Number.parseInt(n, 10) || 0);
+		return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 0];
+	}
+	return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 0)];
+}
+
+/** Compara versões "x.y.z" ou "x.y.z-r". Positivo quando `a` é mais nova que `b`. */
 export function compararVersoes(a: string, b: string): number {
-	const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
-	const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
-	for (let i = 0; i < 3; i++) {
+	const pa = partesVersao(a);
+	const pb = partesVersao(b);
+	for (let i = 0; i < 4; i++) {
 		const d = (pa[i] ?? 0) - (pb[i] ?? 0);
 		if (d !== 0) return d;
 	}
 	return 0;
 }
 
-/** Versão publicada no canal estável (com cache curto no D1). */
+function canalAtivo(env: AppEnv): { repo: string; ref: string; dir: string } {
+	if (!env.SELF_HOSTED) return CANAL;
+	return {
+		repo: env.UPDATE_REPO?.trim() || CANAL_SELF_HOSTED.repo,
+		ref: env.UPDATE_REF?.trim() || CANAL_SELF_HOSTED.ref,
+		dir: CANAL_SELF_HOSTED.dir,
+	};
+}
+
+/** Versão publicada no canal configurado (com cache curto no banco). */
 async function versaoPublicada(c: C, callFetch: typeof fetch, forcar: boolean): Promise<string | null> {
+	const canal = canalAtivo(c.env);
+	const canalNome = `${canal.repo}@${canal.ref}`;
 	const cache = await store.getSetting(c.env.DB, "versao_publicada");
 	if (cache && !forcar) {
-		const { versao, em } = JSON.parse(cache) as { versao: string; em: number };
-		if (Date.now() - em < CACHE_MS) return versao;
+		const cached = JSON.parse(cache) as { versao: string; em: number; canal?: string };
+		if (Date.now() - cached.em < CACHE_MS && (!cached.canal || cached.canal === canalNome)) {
+			return cached.versao;
+		}
 	}
 	try {
-		const url = `https://raw.githubusercontent.com/${CANAL.repo}/${CANAL.ref}/${CANAL.dir}/package.json`;
+		const caminho = canal.dir ? `${canal.dir}/package.json` : "package.json";
+		const url = `https://raw.githubusercontent.com/${canal.repo}/${canal.ref}/${caminho}`;
 		const res = await callFetch(url, { headers: { accept: "application/json" } });
 		if (!res.ok) return null;
 		const versao = ((await res.json()) as { version?: unknown }).version;
-		if (typeof versao !== "string" || !/^\d+\.\d+\.\d+$/.test(versao)) return null;
-		await store.setSetting(c.env.DB, "versao_publicada", JSON.stringify({ versao, em: Date.now() }));
+		if (typeof versao !== "string" || !VERSAO_RE.test(versao)) return null;
+		await store.setSetting(c.env.DB, "versao_publicada", JSON.stringify({ versao, em: Date.now(), canal: canalNome }));
 		return versao;
 	} catch {
 		return null;
@@ -126,11 +152,12 @@ async function andamentoDaAtualizacao(c: C, agora = Date.now()) {
 
 export function registrarAtualizacao(app: Hono<Ctx>, callFetch: typeof fetch) {
 	app.get("/admin/atualizacao", async (c) => {
+		const canal = canalAtivo(c.env);
 		return c.json({
 			...(await estadoDaAtualizacao(c, callFetch, c.req.query("verificar") === "1")),
 			gatilhoConfigurado: (await lerGatilho(c)) !== null,
 			...(c.env.SELF_HOSTED ? { suportaGatilho: false } : {}),
-			canal: `${CANAL.repo}@${CANAL.ref}`,
+			canal: `${canal.repo}@${canal.ref}`,
 			/** Build que respondeu: a página aberta compara com o que ela carregou para saber se ficou velha. */
 			implantacao: implantacaoAtual(c),
 			andamento: await andamentoDaAtualizacao(c),

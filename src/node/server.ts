@@ -25,6 +25,8 @@ export interface NodeVaultOptions {
 	allowedPorts?: number[];
 	publicUrl?: string;
 	trustProxy?: boolean;
+	updateRepo?: string;
+	updateRef?: string;
 }
 
 export interface NodeServerOptions extends NodeVaultOptions {
@@ -136,6 +138,8 @@ export function createNodeVault(options: NodeVaultOptions = {}): NodeVaultInstan
 		DOCS: docs,
 		VAULT_SECRET: vaultSecret,
 		SELF_HOSTED: true,
+		UPDATE_REPO: options.updateRepo ?? process.env.NFAPI_UPDATE_REPO,
+		UPDATE_REF: options.updateRef ?? process.env.NFAPI_UPDATE_REF,
 	};
 
 	const app = createApp(() => transport);

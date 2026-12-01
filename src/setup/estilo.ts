@@ -142,6 +142,13 @@ form > .primary, form > .secondary { margin-top: 14px; }
 .steps li[data-state="pending"] { color: var(--muted); }
 .steps li strong { grid-column: 2; font-weight: 600; }
 .steps li small { grid-column: 2; color: var(--muted); font-size: 12px; }
+.update-meta { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.changelog { display: grid; gap: 16px; }
+.changelog-entry { padding-top: 14px; border-top: 1px solid var(--border); }
+.changelog-entry:first-child { padding-top: 0; border-top: 0; }
+.changelog-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.changelog-summary { margin: 0 0 8px; font-size: 14.5px; color: var(--heading); }
+.changelog-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--text); }
 @keyframes girar { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
 	.progress::after { width: 100%; opacity: 0.5; animation: none; }

@@ -1046,10 +1046,14 @@ export const SETUP_JS = String.raw`(function () {
 		atualizacao = u;
 		var suportaGatilho = u.suportaGatilho !== false;
 		var emCurso = Boolean(u.andamento && u.andamento.situacao === "em_andamento") && !paginaVelha();
-		var texto = "Versão instalada: " + u.instalada + ". ";
+		$("update-installed").textContent = "v" + u.instalada;
+		$("update-published").textContent = u.publicada ? "v" + u.publicada : "Indisponível";
+		$("update-channel").textContent = u.canal || "—";
+		$("update-docker-hint").hidden = suportaGatilho;
+		var texto = "Versão instalada: v" + u.instalada + ". ";
 		if (!u.publicada) texto += "Não foi possível consultar a versão publicada agora.";
 		else if (u.haAtualizacao) {
-			texto += "Há uma versão nova disponível: " + u.publicada + ".";
+			texto += "Há uma versão nova disponível: v" + u.publicada + ".";
 			if (!suportaGatilho) texto += " Atualize fazendo redeploy da stack no Portainer/Docker.";
 		}
 		else texto += "Este cofre está atualizado.";
@@ -1057,7 +1061,7 @@ export const SETUP_JS = String.raw`(function () {
 		$("update-status").className = u.haAtualizacao ? "tone-warn" : "";
 		// Sem conseguir consultar a versão publicada, o botão continua disponível.
 		$("update-run").hidden = !suportaGatilho || emCurso || !(u.gatilhoConfigurado && (u.haAtualizacao || !u.publicada));
-		$("update-run").textContent = u.haAtualizacao ? "Atualizar para " + u.publicada : "Atualizar agora";
+		$("update-run").textContent = u.haAtualizacao ? "Atualizar para v" + u.publicada : "Atualizar agora";
 		$("update-setup").hidden = !suportaGatilho;
 		$("update-setup").open = suportaGatilho && !u.gatilhoConfigurado;
 		$("update-setup").querySelector("summary").textContent = u.gatilhoConfigurado
@@ -1383,8 +1387,19 @@ export const SETUP_JS = String.raw`(function () {
 	});
 
 	$("update-check").addEventListener("click", async function (ev) {
-		message("update-message", "");
-		await busy(ev.currentTarget, function () { return renderUpdate(true); });
+		message("update-message", "Buscando nova versão…");
+		try {
+			await busy(ev.currentTarget, function () { return renderUpdate(true); });
+			if (atualizacao && atualizacao.haAtualizacao) {
+				message("update-message", "Nova versão encontrada: v" + atualizacao.publicada + ".", "warn");
+			} else if (atualizacao && atualizacao.publicada) {
+				message("update-message", "Nenhuma versão mais nova encontrada (instalada: v" + atualizacao.instalada + ", publicada: v" + atualizacao.publicada + ").", "ok");
+			} else {
+				message("update-message", "Não foi possível consultar " + (atualizacao && atualizacao.canal ? atualizacao.canal : "o repositório") + " agora.", "error");
+			}
+		} catch (err) {
+			message("update-message", err.message, "error");
+		}
 	});
 
 	$("update-run").addEventListener("click", async function (ev) {

@@ -67,7 +67,7 @@ describe("acesso", () => {
 	it("expõe só o mínimo sem autenticação", async () => {
 		const health = await app.request(`${ORIGIN}/health`, {}, env);
 		expect(await health.json()).toEqual({ ok: true, version: VAULT_VERSION });
-		expect(VAULT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(VAULT_VERSION).toMatch(/^\d+\.\d+\.\d+(?:-\d+)?$/);
 
 		const setup = await app.request(`${ORIGIN}/setup`, {}, env);
 		expect(setup.status).toBe(200);
@@ -250,6 +250,10 @@ describe("atualização pelo botão", () => {
 		expect(compararVersoes("0.10.0", "0.9.9")).toBeGreaterThan(0);
 		expect(compararVersoes("1.0.0", "1.0.0")).toBe(0);
 		expect(compararVersoes("0.2.0", "0.2.1")).toBeLessThan(0);
+		expect(compararVersoes("0.11.2-1", "0.11.2")).toBeGreaterThan(0);
+		expect(compararVersoes("0.11.2-2", "0.11.2-1")).toBeGreaterThan(0);
+		expect(compararVersoes("0.11.3", "0.11.2-9")).toBeGreaterThan(0);
+		expect(compararVersoes("0.11.2-1", "0.11.2-1")).toBe(0);
 	});
 
 	it("mostra a versão publicada no canal estável e avisa quando há uma mais nova", async () => {
@@ -361,6 +365,34 @@ describe("atualização pelo botão", () => {
 		await guardar({ ...pedido, implantacao: "build-a", para: null });
 		expect(await noBuild("build-a")).toMatchObject({ implantacao: "build-a", andamento: { situacao: "em_andamento", para: null } });
 		expect(await noBuild("build-b")).toMatchObject({ implantacao: "build-b", andamento: { situacao: "concluida", para: VAULT_VERSION } });
+	});
+
+	it("em modo self-hosted consulta leosantosfsa/nfapi@main e expõe changelog no /setup", async () => {
+		const chamadas: Chamada[] = [];
+		const cofre = createApp(() => transport, {
+			fetch: async (input, init) => {
+				chamadas.push({ url: String(input), method: init?.method ?? "GET" });
+				return Response.json({ name: "nfapi", version: "0.11.2-2" });
+			},
+		});
+		const selfEnv = { ...env, SELF_HOSTED: true };
+		const res = await cofre.request(`${ORIGIN}/admin/atualizacao?verificar=1`, comSegredo({}), selfEnv);
+		expect(res.status).toBe(200);
+		const estado = (await res.json()) as Json;
+		expect(estado).toMatchObject({
+			instalada: VAULT_VERSION,
+			publicada: "0.11.2-2",
+			haAtualizacao: true,
+			suportaGatilho: false,
+			canal: "leosantosfsa/nfapi@main",
+		});
+		expect(chamadas).toEqual([
+			{ url: "https://raw.githubusercontent.com/leosantosfsa/nfapi/main/package.json", method: "GET" },
+		]);
+
+		const setupHtml = await (await cofre.request(`${ORIGIN}/setup`, {}, selfEnv)).text();
+		expect(setupHtml).toContain(`v${VAULT_VERSION}`);
+		expect(setupHtml).toContain("Changelog");
 	});
 });
 

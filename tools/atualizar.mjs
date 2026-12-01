@@ -46,11 +46,17 @@ export function lerJsonc(texto) {
 	return JSON.parse(saida);
 }
 
-/** Positivo quando a versão `a` ("x.y.z") é mais nova que `b`. */
+/** Positivo quando a versão `a` ("x.y.z" ou "x.y.z-r") é mais nova que `b`. */
 export function compararVersoes(a, b) {
-	const pa = String(a).split(".").map((n) => Number.parseInt(n, 10) || 0);
-	const pb = String(b).split(".").map((n) => Number.parseInt(n, 10) || 0);
-	for (let i = 0; i < 3; i++) {
+	const parse = (v) => {
+		const m = /^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/.exec(String(v).trim());
+		if (m) return [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] ?? 0)];
+		const nums = String(v).split(/[.-]/).map((n) => Number.parseInt(n, 10) || 0);
+		return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 0];
+	};
+	const pa = parse(a);
+	const pb = parse(b);
+	for (let i = 0; i < 4; i++) {
 		const d = (pa[i] ?? 0) - (pb[i] ?? 0);
 		if (d !== 0) return d;
 	}

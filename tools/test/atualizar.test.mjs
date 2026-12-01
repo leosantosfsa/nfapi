@@ -33,6 +33,9 @@ test("compararVersoes ordena por número, não por texto", () => {
 	assert.ok(compararVersoes("1.0.0", "0.99.99") > 0);
 	assert.ok(compararVersoes("0.2.0", "0.2.1") < 0);
 	assert.equal(compararVersoes("0.2.0", "0.2.0"), 0);
+	assert.ok(compararVersoes("0.11.2-1", "0.11.2") > 0);
+	assert.ok(compararVersoes("0.11.2-2", "0.11.2-1") > 0);
+	assert.equal(compararVersoes("0.11.2-1", "0.11.2-1"), 0);
 });
 
 const NOVO = {
