@@ -233,6 +233,8 @@ export function montarDps(input: NfseInput, ctx: DpsContexto): DpsMontada {
 		tag("cLocEmi", prestador.codigoMunicipio) +
 		prest +
 		toma +
+		// nt009 (Ato Tecnico Conjunto 7/2026): indDest passou para infDPS entre toma/interm e serv (0 = destinatario = tomador).
+		(nt009 ? tag("indDest", "0") : "") +
 		serv +
 		vals;
 

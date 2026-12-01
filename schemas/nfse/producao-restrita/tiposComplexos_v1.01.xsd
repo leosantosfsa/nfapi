@@ -836,6 +836,11 @@
 					<xs:documentation>Grupo de informações do DPS relativas ao Intermediário de Serviços</xs:documentation>
 				</xs:annotation>
 			</xs:element>
+			<xs:element name="indDest" type="TSRTCIndDest">
+				<xs:annotation>
+					<xs:documentation>A respeito do Destinatário dos serviços</xs:documentation>
+				</xs:annotation>
+			</xs:element>
 			<xs:element name="serv" type="TCServ">
 				<xs:annotation>
 					<xs:documentation>Grupo de informações do DPS relativas ao Serviço Prestado</xs:documentation>
