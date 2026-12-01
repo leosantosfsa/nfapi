@@ -2,6 +2,7 @@
 //
 //   GET    /v1/nfe/:id/danfe      DANFE da NF-e, A4
 //   GET    /v1/nfce/:id/danfce    DANFE NFC-e na largura da bobina (?largura=80|58, ?via=)
+//   GET    /v1/nfse/:id/danfse    DANFSe da NFS-e Nacional, A4
 //   GET    /v1/cofre/logotipo     a imagem do logotipo, para o sistema do caixa imprimir no cupom
 //   GET    /admin/logotipo        idem, para a tela /setup
 //   PUT    /admin/logotipo        envia o logotipo (PNG ou JPEG, até 300 KB)
@@ -28,13 +29,14 @@ const pdf = (c: C, bytes: Uint8Array, nome: string) =>
 	});
 
 /** A emissão do modelo pedido e o XML arquivado dela, ou a resposta de erro. */
-async function notaArquivada(c: C, doc: "nfe" | "nfce"): Promise<{ emission: banco.Emission; xml: string } | Response> {
+async function notaArquivada(c: C, doc: "nfe" | "nfce" | "nfse"): Promise<{ emission: banco.Emission; xml: string } | Response> {
 	const chave = await autenticar(c);
 	if (chave instanceof Response) return chave;
 	const emission = await banco.getEmission(c.env.DB, c.req.param("id") ?? "");
 	if (emission?.kind !== doc) return erro(c, 404, "nao_encontrado", "Emissão inexistente.");
 	const objeto = emission.documentKey ? await store.getDocument(c.env.DOCS, emission.documentKey) : null;
 	if (!objeto) {
+		if (doc === "nfse") return erro(c, 409, "nfse_nao_autorizada", "Só há DANFSe para NFS-e autorizada.");
 		return erro(c, 409, "nfe_nao_autorizada", doc === "nfe" ? "Só há DANFE para nota autorizada." : "Só há DANFE NFC-e para nota autorizada ou emitida em contingência.");
 	}
 	return { emission, xml: await objeto.text() };
@@ -72,23 +74,38 @@ export function registrarApiDanfe(app: Hono<Ctx>) {
 		}
 	});
 
+	app.get("/v1/nfse/:id/danfse", async (c) => {
+		const nota = await notaArquivada(c, "nfse");
+		if (nota instanceof Response) return nota;
+		const { DanfseError, gerarDanfsePdf } = await import("./danfe/danfse-pdf");
+		try {
+			const bytes = await gerarDanfsePdf(nota.xml, { cancelada: nota.emission.status === "cancelada", logotipo: await lerLogotipo(c.env.DOCS) });
+			return pdf(c, bytes, `danfse-${nota.emission.accessKey ?? nota.emission.id}`);
+		} catch (err) {
+			if (!(err instanceof DanfseError)) throw err;
+			return erro(c, 409, "nfse_nao_autorizada", err.message);
+		}
+	});
+
 	// O mesmo PDF para a tela /setup, a partir do arquivo da nota listado em /admin/notas.
 	app.get("/admin/notas/pdf", async (c) => {
 		const recusar = (status: 400 | 404 | 409, code: string, message: string) => c.json({ error: { code, message } }, status);
 		const key = c.req.query("key") ?? "";
-		const modelo = /^(nfe|nfce)\//.exec(key)?.[1];
+		const modelo = /^(nfe|nfce|nfse)\//.exec(key)?.[1];
 		if (!store.isValidDocumentKey(key) || !modelo) return recusar(400, "chave_invalida", "Arquivo inválido.");
 		const objeto = await store.getDocument(c.env.DOCS, key);
 		if (!objeto) return recusar(404, "nao_encontrado", "Arquivo inexistente.");
 		const xml = await objeto.text();
 		const logotipo = await lerLogotipo(c.env.DOCS);
 		const { DanfeError, gerarDanfePdf } = await import("./danfe/danfe-pdf");
+		const { DanfseError, gerarDanfsePdf } = await import("./danfe/danfse-pdf");
 		try {
 			if (modelo === "nfe") return pdf(c, await gerarDanfePdf(xml, { cancelada: c.req.query("cancelada") === "1", logotipo }), "danfe");
+			if (modelo === "nfse") return pdf(c, await gerarDanfsePdf(xml, { cancelada: c.req.query("cancelada") === "1", logotipo }), "danfse");
 			const { gerarDanfcePdf } = await import("./danfe/danfce-pdf");
 			return pdf(c, await gerarDanfcePdf(montarCupom(xml), { largura: 80, logotipo }), "danfce");
 		} catch (err) {
-			if (!(err instanceof DanfeError) && !(err instanceof CupomError)) throw err;
+			if (!(err instanceof DanfeError) && !(err instanceof CupomError) && !(err instanceof DanfseError)) throw err;
 			return recusar(409, "documento_sem_pdf", err.message);
 		}
 	});

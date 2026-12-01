@@ -125,9 +125,20 @@ describe("o cofre como API de emissão", () => {
 		expect((await emitir()).json.numero).toBe(2);
 		expect((await cliente("GET", "/v1/nfse", chave)).json.nfse).toHaveLength(2);
 
-		// A nota aparece no painel do emitente com os dados e os arquivos.
+		// A nota aparece no painel do emitente com os dados e os arquivos, incluindo o DANFSe em PDF.
 		const notas = ((await (await admin("/admin/notas")).json()) as Json).notas;
 		expect(notas[0]).toMatchObject({ chaveAcesso: CHAVE, numeroNfse: "77", valor: 1500, situacao: "autorizada" });
+
+		const danfse = await app.request(`${COFRE}/v1/nfse/${json.id}/danfse`, { headers: { authorization: `Bearer ${chave}` } }, env);
+		expect(danfse.status).toBe(200);
+		expect(danfse.headers.get("content-type")).toBe("application/pdf");
+		expect(new TextDecoder().decode((await danfse.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+
+		const arqNfse = notas[0].arquivos.find((a: Json) => a.tipo === "nfse");
+		const adminPdf = await admin(`/admin/notas/pdf?key=${encodeURIComponent(arqNfse.key)}`);
+		expect(adminPdf.status).toBe(200);
+		expect(adminPdf.headers.get("content-type")).toBe("application/pdf");
+		expect(new TextDecoder().decode((await adminPdf.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
 	});
 
 	it("a mesma referência nunca gera duas notas, e a rejeição reaproveita o número", async () => {

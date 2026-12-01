@@ -3,6 +3,7 @@
 
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { DanfseError, gerarDanfsePdf } from "../src/danfe/danfse-pdf";
 import { barrasCode128, code128, encurtar, imprimivel, matrizQr, quebrar } from "../src/danfe/desenho";
 import { cep, chaveEmBlocos, decimal, dinheiro, documento, telefone } from "../src/danfe/leitura";
 
@@ -75,5 +76,39 @@ describe("texto impresso", () => {
 		expect(quebrar(endereco, fonte, 10, 100).join("")).toBe(endereco);
 		expect(quebrar("linha um\nlinha dois", fonte, 10, 500)).toEqual(["linha um", "linha dois"]);
 		expect(fonte.widthOfTextAtSize(encurtar("Transportadora de nome muito comprido Ltda", fonte, 10, 80), 10)).toBeLessThanOrEqual(80);
+	});
+});
+
+describe("DANFSe em PDF", () => {
+	const NFSE_COMPLETA =
+		`<?xml version="1.0" encoding="utf-8"?>` +
+		`<NFSe versao="1.01" xmlns="http://www.sped.fazenda.gov.br/nfse">` +
+		`<infNFSe Id="NFS29274082262863396000158000000000000126124801558849">` +
+		`<xLocEmi>Salvador</xLocEmi><xLocPrestacao>Salvador</xLocPrestacao><nNFSe>1</nNFSe>` +
+		`<cLocIncid>2927408</cLocIncid><xLocIncid>Salvador</xLocIncid>` +
+		`<xTribNac>Suporte técnico em informática.</xTribNac><ambGer>2</ambGer><dhProc>2026-12-01T15:32:17-03:00</dhProc><nDFSe>4688</nDFSe>` +
+		`<emit><CNPJ>62863396000158</CNPJ><xNome>EMPRESA TESTE MEI</xNome>` +
+		`<enderNac><xLgr>AVENIDA MARIA LUCIA</xLgr><nro>129</nro><xBairro>SAO MARCOS</xBairro><cMun>2927408</cMun><UF>BA</UF><CEP>41250280</CEP></enderNac>` +
+		`<fone>7131908550</fone><email>teste@empresa.com.br</email></emit>` +
+		`<valores><vLiq>100.00</vLiq></valores>` +
+		`<DPS versao="1.01"><infDPS Id="DPS292740826286339600015800001000000000000001">` +
+		`<tpAmb>2</tpAmb><dhEmi>2026-12-01T15:32:17-03:00</dhEmi><serie>1</serie><nDPS>1</nDPS><dCompet>2026-12-01</dCompet>` +
+		`<prest><CNPJ>62863396000158</CNPJ><regTrib><opSimpNac>2</opSimpNac><regEspTrib>0</regEspTrib></regTrib></prest>` +
+		`<toma><CPF>12345678909</CPF><xNome>Tomador Teste</xNome></toma>` +
+		`<serv><locPrest><cLocPrestacao>2927408</cLocPrestacao></locPrest><cServ><cTribNac>010701</cTribNac><xDescServ>Suporte técnico</xDescServ></cServ></serv>` +
+		`<valores><vServPrest><vServ>100.00</vServ></vServPrest><trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun><totTrib><indTotTrib>0</indTotTrib></totTrib></trib></valores>` +
+		`</infDPS></DPS></infNFSe></NFSe>`;
+
+	it("gera PDF válido para NFS-e completa e cancelada, e recusa XML inválido", async () => {
+		const bytes = await gerarDanfsePdf(NFSE_COMPLETA);
+		expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
+		const doc = await PDFDocument.load(bytes);
+		expect(doc.getPageCount()).toBe(1);
+
+		const cancelada = await gerarDanfsePdf(NFSE_COMPLETA, { cancelada: true });
+		const docCancelada = await PDFDocument.load(cancelada);
+		expect(docCancelada.getPageCount()).toBe(1);
+
+		await expect(gerarDanfsePdf("<NFe><infNFe/></NFe>")).rejects.toThrow(DanfseError);
 	});
 });

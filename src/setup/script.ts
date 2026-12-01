@@ -446,8 +446,8 @@ export const SETUP_JS = String.raw`(function () {
 						.catch(function (err) { message("drawer-message", err.message, "error"); });
 				});
 				acts.appendChild(botao);
-				if (a.tipo === "nfe" || a.tipo === "nfce") {
-					var pdf = el("button", { type: "button", class: "secondary small-button", text: a.tipo === "nfe" ? "DANFE (PDF)" : "DANFE NFC-e (PDF)" });
+				if (a.tipo === "nfe" || a.tipo === "nfce" || a.tipo === "nfse") {
+					var pdf = el("button", { type: "button", class: "secondary small-button", text: a.tipo === "nfe" ? "DANFE (PDF)" : a.tipo === "nfce" ? "DANFE NFC-e (PDF)" : "DANFSe (PDF)" });
 					pdf.addEventListener("click", function () {
 						busy(pdf, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
 							.catch(function (err) { message("drawer-message", err.message, "error"); });
