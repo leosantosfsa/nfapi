@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
+import { X509Certificate, createHash } from "node:crypto";
 import fs from "node:fs";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import tls from "node:tls";
 import zlib from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations, openSqliteD1 } from "../src/node/d1-sqlite";
@@ -192,7 +193,25 @@ describe("transporte mTLS nativo no Node.js", () => {
 
 	it("bloqueia hosts fora de *.gov.br e URLs não HTTPS por padrão", async () => {
 		const transport = new NodeMtlsTransport({ caDir: path.join(ROOT, "container/ca") });
-		expect(transport.extraCaCount).toBeGreaterThanOrEqual(1);
+		expect(transport.extraCaCount).toBeGreaterThanOrEqual(4);
+
+		for (const caFile of [
+			"isrg-root-yr-x1.pem",
+			"isrg-root-ye-x2.pem",
+			"ac-serpro-ar46-ov-tls-2025.pem",
+		]) {
+			const x509 = new X509Certificate(fs.readFileSync(path.join(ROOT, "container/ca", caFile), "utf8"));
+			expect(x509.ca).toBe(true);
+			const verified = tls.rootCertificates.some((rootPem) => {
+				try {
+					const root = new X509Certificate(rootPem);
+					return x509.checkIssued(root) && x509.verify(root.publicKey);
+				} catch {
+					return false;
+				}
+			});
+			expect(verified).toBe(true);
+		}
 
 		await expect(
 			transport.transmit({ url: "https://example.com/ws" }, cliente),
