@@ -219,6 +219,59 @@ export function montarDps(input: NfseInput, ctx: DpsContexto): DpsMontada {
 		),
 	);
 
+	const subst = input.substituicao
+		? grupo(
+				"subst",
+				tag("chSubstda", input.substituicao.chaveSubstituida),
+				tag("cMotivo", input.substituicao.motivo),
+				tag("xMotivo", input.substituicao.justificativa),
+			)
+		: "";
+
+	const ib = input.ibsCbs;
+	const ibsCbs = ib
+		? (() => {
+				const sitClas =
+					tag("cCredPres", ib.codigoCreditoPresumido) +
+					(ib.tributacaoRegular
+						? grupo(
+								"gTribRegular",
+								tag("CSTReg", ib.tributacaoRegular.cst),
+								tag("cClassTribReg", ib.tributacaoRegular.classificacao),
+							)
+						: "") +
+					(ib.diferimento
+						? grupo(
+								"gDif",
+								tag("pDifUF", decimal(ib.diferimento.percentualUf)),
+								tag("pDifMun", decimal(ib.diferimento.percentualMunicipio)),
+								tag("pDifCBS", decimal(ib.diferimento.percentualCbs)),
+							)
+						: "");
+				const trib = nt009
+					? grupo(
+							"trib",
+							tag("CST", ib.cst),
+							tag("cClassTrib", ib.classificacao),
+							sitClas ? grupo("gIBSCBS", sitClas) : "",
+						)
+					: grupo("trib", grupo("gIBSCBS", tag("CST", ib.cst), tag("cClassTrib", ib.classificacao), sitClas));
+				return grupo(
+					"IBSCBS",
+					nt009 ? "" : tag("finNFSe", input.finalidade),
+					ib.consumoPessoal !== undefined ? tag("indFinal", ib.consumoPessoal ? "1" : "0") : "",
+					tag("cIndOp", ib.codigoIndicadorOperacao ?? (nt009 ? undefined : "000000")),
+					tag("tpOper", ib.tipoOperacao),
+					ib.notasReferenciadas?.length
+						? grupo("gRefNFSe", ...ib.notasReferenciadas.map((ch) => tag("refNFSe", ch)))
+						: "",
+					tag("tpEnteGov", ib.tipoEnteGovernamental),
+					tag("indDest", ib.indicadorDestinatario),
+					grupo("valores", trib),
+				);
+			})()
+		: "";
+
 	const infDps =
 		tag("tpAmb", ctx.ambiente === "producao" ? "1" : "2") +
 		tag("dhEmi", dataEmissao) +
@@ -229,14 +282,16 @@ export function montarDps(input: NfseInput, ctx: DpsContexto): DpsMontada {
 		// tpEmit 1: o prestador é o emitente da DPS.
 		tag("tpEmit", "1") +
 		// nt009: finalidade da NFS-e passou a ser campo obrigatório de infDPS (0 = regular).
-		(nt009 ? tag("finNFSe", "0") : "") +
+		(nt009 ? tag("finNFSe", input.finalidade) + tag("chNFSeRej", input.chaveRejeitada) : "") +
 		tag("cLocEmi", prestador.codigoMunicipio) +
+		subst +
 		prest +
 		toma +
 		// nt009 (Ato Tecnico Conjunto 7/2026): indDest passou para infDPS entre toma/interm e serv (0 = destinatario = tomador).
-		(nt009 ? tag("indDest", "0") : "") +
+		(nt009 ? tag("indDest", ib?.indicadorDestinatario ?? "0") : "") +
 		serv +
-		vals;
+		vals +
+		ibsCbs;
 
 	const xml = `<DPS xmlns="${NAMESPACE}" versao="1.01"><infDPS Id="${id}">${infDps}</infDPS></DPS>`;
 	return { xml, id, dataEmissao };

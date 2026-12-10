@@ -15,9 +15,9 @@ import { z } from "zod";
 import type { AppEnv, Ctx } from "./app";
 import * as banco from "./emissao/banco";
 import { cancelarNfe } from "./emissao/nfe";
-import { cancelarNfse, emitirNfse } from "./emissao/nfse";
+import { cancelarNfse, cancelarNfsePorSubstituicao, emitirNfse } from "./emissao/nfse";
 import { CancelamentoNfe } from "./nfe/schema";
-import { CancelamentoInput, NfseInput } from "./nfse";
+import { CancelamentoInput, CancelamentoSubstituicaoInput, NfseInput } from "./nfse";
 import { OperacaoError, abrirOperacoes } from "./operacoes";
 import * as store from "./store";
 import type { Transport } from "./transport";
@@ -187,6 +187,24 @@ export function registrarApiNfse(app: Hono<Ctx>, makeTransport: (env: AppEnv) =>
 		const r = await cancelarNfse(c.env.DB, ops, emission, input.data);
 		if (!r.ok) return erro(c, r.status, r.codigo, r.mensagem, { mensagens: r.mensagens });
 		// `repetido`: a nota já estava cancelada e nada foi enviado ao governo.
+		return c.json({ ...nfseJson(r.emission), repetido: r.jaCancelada });
+	});
+
+	app.post("/v1/nfse/:id/cancelar-substituicao", async (c) => {
+		const chave = await autenticar(c);
+		if (chave instanceof Response) return chave;
+		const input = CancelamentoSubstituicaoInput.safeParse(await c.req.json().catch(() => null));
+		if (!input.success) return erro(c, 400, "requisicao_invalida", problema(input.error));
+		const emission = await buscar(c);
+		if (!emission) return erro(c, 404, "nao_encontrado", "Emissão inexistente.");
+		if (chave.scope === "homologacao" && emission.environment !== "homologacao") {
+			return erro(c, 403, "chave_somente_homologacao", "Esta chave de API só opera em homologação.");
+		}
+
+		const ops = await operacoes(c, makeTransport(c.env), `chave:${chave.id}`);
+		if (ops instanceof Response) return ops;
+		const r = await cancelarNfsePorSubstituicao(c.env.DB, ops, emission, input.data);
+		if (!r.ok) return erro(c, r.status, r.codigo, r.mensagem, { mensagens: r.mensagens });
 		return c.json({ ...nfseJson(r.emission), repetido: r.jaCancelada });
 	});
 

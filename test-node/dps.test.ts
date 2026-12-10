@@ -203,6 +203,48 @@ describe("montarDps", () => {
 			expect(validar(assinada.xml, ambiente)).toEqual([]);
 		}
 	});
+	it("gera DPS com substituição e grupo IBSCBS válidos nos XSDs oficiais de produção e homologação", () => {
+		const comRtc = NfseInput.parse({
+			serie: "1",
+			substituicao: {
+				chaveSubstituida: "35503082112223330001810000000000041261112345678907",
+				motivo: "05",
+				justificativa: "Substituição de NFS-e após correção cadastral do tomador",
+			},
+			prestador: {
+				codigoMunicipio: "3550308",
+				regimeTributario: { simplesNacional: "nao_optante", regimeEspecial: 0 },
+			},
+			tomador: { cnpj: "99888777000166", nome: "Cliente Ltda" },
+			servico: {
+				codigoMunicipioPrestacao: "3550308",
+				codigoTributacaoNacional: "010701",
+				descricao: "Consultoria técnica",
+			},
+			valores: { servico: 2500 },
+			tributacao: { issqn: { tipo: "tributavel", aliquota: 2 } },
+			ibsCbs: {
+				consumoPessoal: false,
+				codigoIndicadorOperacao: "010101",
+				tipoOperacao: "1",
+				indicadorDestinatario: "0",
+				cst: "000",
+				classificacao: "000001",
+				codigoCreditoPresumido: "01",
+				tributacaoRegular: { cst: "000", classificacao: "000001" },
+				diferimento: { percentualUf: 10, percentualMunicipio: 5, percentualCbs: 0 },
+			},
+		});
+
+		const prod = montarDps(comRtc, contexto("producao")).xml;
+		const hom = montarDps(comRtc, contexto("homologacao")).xml;
+		expect(validar(prod, "producao")).toEqual([]);
+		expect(validar(hom, "homologacao")).toEqual([]);
+		expect(prod).toContain("<subst><chSubstda>");
+		expect(prod).toContain("<IBSCBS><finNFSe>0</finNFSe>");
+		expect(hom).toContain("<IBSCBS><indFinal>0</indFinal><cIndOp>010101</cIndOp>");
+		expect(hom).toContain("<CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><cCredPres>01</cCredPres>");
+	});
 });
 
 describe("NfseInput", () => {

@@ -1,21 +1,52 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Ambiente, nfseAmbiente } from "../src/fiscal/dados";
 import { XmlDocument, XsdValidator } from "libxml2-wasm";
 import { xmlRegisterFsInputProviders } from "libxml2-wasm/lib/nodejs.mjs";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { signXml } from "../src/signer";
 import { CNPJ_TESTE, certificadoTeste } from "../test/helpers";
-import { CancelamentoInput, gzipBase64, lerRespostaEvento, montarPedidoCancelamento } from "../src/nfse";
+import {
+	CancelamentoInput,
+	CancelamentoSubstituicaoInput,
+	gzipBase64,
+	lerRespostaEvento,
+	montarPedidoCancelamento,
+	montarPedidoCancelamentoSubstituicao,
+} from "../src/nfse";
 
 xmlRegisterFsInputProviders();
 const SCHEMAS = path.join(import.meta.dirname, "../schemas/nfse");
+const pastasTmp = new Map<string, string>();
+function copiarDir(origem: string, destino: string): void {
+	fs.mkdirSync(destino, { recursive: true });
+	for (const item of fs.readdirSync(origem, { withFileTypes: true })) {
+		const orig = path.join(origem, item.name);
+		const dest = path.join(destino, item.name);
+		if (item.isDirectory()) copiarDir(orig, dest);
+		else fs.copyFileSync(orig, dest);
+	}
+}
+function pastaEventos(nome: string): string {
+	let pasta = pastasTmp.get(nome);
+	if (!pasta) {
+		pasta = fs.mkdtempSync(path.join(os.tmpdir(), `nfapi-ev-xsd-${nome}-`));
+		copiarDir(path.join(SCHEMAS, nome), pasta);
+		pastasTmp.set(nome, pasta);
+	}
+	return pasta;
+}
+afterAll(() => {
+	for (const p of pastasTmp.values()) fs.rmSync(p, { recursive: true, force: true });
+});
 // Chave fictícia, montada com o CNPJ de teste.
 const CHAVE = "35503082112223330001810000000000042261112345678907";
+const CHAVE_SUBSTITUTA = "35503082112223330001810000000000043261112345678901";
 
 function validar(xml: string, ambiente: Ambiente): string[] {
-	const arquivo = path.join(SCHEMAS, nfseAmbiente(ambiente).schemas, "pedRegEvento_v1.01.xsd");
+	const arquivo = path.join(pastaEventos(nfseAmbiente(ambiente).schemas), "pedRegEvento_v1.01.xsd");
 	const xsd = XmlDocument.fromBuffer(fs.readFileSync(arquivo), { url: pathToFileURL(arquivo).href });
 	const validador = XsdValidator.fromDoc(xsd);
 	const doc = XmlDocument.fromString(xml);
@@ -93,5 +124,41 @@ describe("pedido de cancelamento da NFS-e", () => {
 
 		expect((await lerRespostaEvento(503, "indisponível")).tipo).toBe("indefinida");
 		expect((await lerRespostaEvento(201, "{}")).tipo).toBe("indefinida");
+	});
+
+	it("cancelamento por substituição (e105102) é válido no XSD oficial antes e depois de assinado", () => {
+		for (const ambiente of ["producao", "homologacao"] as const) {
+			const { xml, id } = montarPedidoCancelamentoSubstituicao(
+				{
+					motivo: "05",
+					justificativa: "Nota substituída após rejeição cadastral pelo tomador",
+					chaveSubstituta: CHAVE_SUBSTITUTA,
+				},
+				{
+					ambiente,
+					autor: { tipo: "cnpj", numero: CNPJ_TESTE },
+					chaveAcesso: CHAVE,
+					versaoAplicativo: "NFapi-0.11.2-1",
+					agora: new Date("2026-11-16T15:00:00Z"),
+				},
+			);
+			expect(id).toBe(`PRE${CHAVE}105102`);
+			expect(validar(xml, ambiente)).toEqual([]);
+
+			const cert = certificadoTeste();
+			const assinado = signXml({
+				xml,
+				tag: "infPedReg",
+				profile: "rsa-sha256",
+				privateKeyPem: cert.privateKeyPem,
+				certificatePem: cert.certificatePem,
+				holder: cert.holder,
+				allowProduction: true,
+			});
+			expect(validar(assinado.xml, ambiente)).toEqual([]);
+		}
+
+		expect(CancelamentoSubstituicaoInput.safeParse({ motivo: "05", chaveSubstituta: "curta" }).success).toBe(false);
+		expect(CancelamentoSubstituicaoInput.safeParse({ motivo: "05", chaveSubstituta: CHAVE_SUBSTITUTA }).success).toBe(true);
 	});
 });

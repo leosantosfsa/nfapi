@@ -7,6 +7,7 @@
 import { type Ambiente, NFSE_NACIONAL, nfseAmbiente } from "../fiscal/dados";
 import {
 	type CancelamentoInput,
+	type CancelamentoSubstituicaoInput,
 	type Mensagem,
 	type NfseInput,
 	type RespostaEmissao,
@@ -19,6 +20,7 @@ import {
 	lerRespostaEvento,
 	montarDps,
 	montarPedidoCancelamento,
+	montarPedidoCancelamentoSubstituicao,
 	textoParaBase64,
 } from "../nfse";
 import { OperacaoError, type Operacoes } from "../operacoes";
@@ -326,6 +328,73 @@ export async function cancelarNfse(
 		meta: {
 			tipo: "cancelamento",
 			chaveAcesso: emission.accessKey,
+			emissao: emission.id,
+			motivo: input.motivo,
+			canceladaEm: new Date().toISOString(),
+			diario: journalKey ?? null,
+		},
+	});
+	const atual = await banco.updateEmission(d1, emission.id, { status: "cancelada", messages: [] });
+	return { ok: true, emission: atual, jaCancelada: false };
+}
+
+/** Evento e105102: cancela uma NFS-e autorizada indicando a NFS-e substituta. */
+export async function cancelarNfsePorSubstituicao(
+	d1: D1Database,
+	ops: Operacoes,
+	emission: banco.Emission,
+	input: CancelamentoSubstituicaoInput,
+): Promise<ResultadoCancelamento> {
+	if (emission.status === "cancelada") return { ok: true, emission, jaCancelada: true };
+	if (emission.status !== "autorizada" || !emission.accessKey) {
+		return falha(409, "nfse_nao_autorizada", [], "Só é possível cancelar uma NFS-e autorizada.");
+	}
+
+	const config = nfseAmbiente(emission.environment);
+	const pedido = montarPedidoCancelamentoSubstituicao(input, {
+		ambiente: emission.environment,
+		autor: { tipo: ops.holder.kind, numero: ops.holder.id },
+		chaveAcesso: emission.accessKey,
+		versaoAplicativo: VERSAO_APLICATIVO,
+	});
+
+	let resposta: RespostaEvento;
+	let journalKey: string | undefined;
+	try {
+		const assinado = comDeclaracaoXml(
+			(await ops.sign({ xml: pedido.xml, tag: "infPedReg", profile: NFSE_NACIONAL.assinatura })).xml,
+		);
+		const res = await ops.transmit({
+			url: `${config.sefin}/nfse/${emission.accessKey}/eventos`,
+			method: "POST",
+			headers: { "content-type": "application/json", accept: "application/json" },
+			bodyB64: textoParaBase64(await corpoEvento(assinado)),
+			timeoutMs: 60_000,
+			ref: `${emission.id}:substituicao`,
+		});
+		journalKey = res.journalKey;
+		resposta = await lerRespostaEvento(res.status, base64ParaTexto(res.bodyB64));
+	} catch (err) {
+		if (!(err instanceof OperacaoError)) throw err;
+		return err.status === 422 || NAO_TRANSMITIDO.has(err.code)
+			? falha(422, err.code, [doErro(err)])
+			: falha(502, "sem_resposta_conclusiva", [doErro(err)]);
+	}
+
+	if (resposta.tipo === "rejeitada") return falha(422, "cancelamento_rejeitado", resposta.rejeicoes);
+	if (resposta.tipo === "indefinida") {
+		return falha(502, "sem_resposta_conclusiva", [{ codigo: "sem_resposta_conclusiva", descricao: resposta.detalhe }]);
+	}
+
+	const destino = emission.documentKey
+		? emission.documentKey.replace(/-nfse\.xml$/, "-cancelamento-substituicao.xml")
+		: `nfse/${emission.environment}/eventos/${emission.accessKey}-cancelamento-substituicao.xml`;
+	await ops.putDocument(destino, resposta.xml, {
+		contentType: "application/xml",
+		meta: {
+			tipo: "cancelamento",
+			chaveAcesso: emission.accessKey,
+			chaveSubstituta: input.chaveSubstituta,
 			emissao: emission.id,
 			motivo: input.motivo,
 			canceladaEm: new Date().toISOString(),

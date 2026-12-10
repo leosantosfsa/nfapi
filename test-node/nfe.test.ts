@@ -3,11 +3,12 @@
 
 import { createVerify } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { XmlDocument, XsdValidator } from "libxml2-wasm";
 import { xmlRegisterFsInputProviders } from "libxml2-wasm/lib/nodejs.mjs";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { CODIGOS_DE_ERRO, contratoOpenApi } from "../src/contrato";
 import { EXEMPLO_NFCE, EXEMPLO_NFE } from "../src/contrato-exemplos";
 import { autorizadorNfe } from "../src/fiscal/dados";
@@ -22,11 +23,31 @@ import { CNPJ_TESTE, certificadoTeste } from "../test/helpers";
 
 xmlRegisterFsInputProviders();
 
-const SCHEMAS = path.join(import.meta.dirname, "../schemas/nfe");
+const SCHEMAS_ORIG = path.join(import.meta.dirname, "../schemas/nfe");
+let schemasTmp: string | null = null;
+function copiarDir(origem: string, destino: string): void {
+	fs.mkdirSync(destino, { recursive: true });
+	for (const item of fs.readdirSync(origem, { withFileTypes: true })) {
+		const orig = path.join(origem, item.name);
+		const dest = path.join(destino, item.name);
+		if (item.isDirectory()) copiarDir(orig, dest);
+		else fs.copyFileSync(orig, dest);
+	}
+}
+function pastaSchemasNfe(): string {
+	if (!schemasTmp) {
+		schemasTmp = fs.mkdtempSync(path.join(os.tmpdir(), "nfapi-nfe-xsd-"));
+		copiarDir(SCHEMAS_ORIG, schemasTmp);
+	}
+	return schemasTmp;
+}
+afterAll(() => {
+	if (schemasTmp) fs.rmSync(schemasTmp, { recursive: true, force: true });
+});
 
 /** Lista de erros de validação (vazia = válido). */
 function validar(xml: string, xsd: string): string[] {
-	const arquivo = path.join(SCHEMAS, xsd);
+	const arquivo = path.join(pastaSchemasNfe(), xsd);
 	const esquema = XmlDocument.fromBuffer(fs.readFileSync(arquivo), { url: pathToFileURL(arquivo).href });
 	const validador = XsdValidator.fromDoc(esquema);
 	const doc = XmlDocument.fromString(xml);
@@ -109,9 +130,57 @@ describe("NF-e (modelo 55)", () => {
 		expect(montada.xml).toContain("<xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome>");
 		expect(montada.xml).toContain("<vBC>700.00</vBC><vICMS>126.00</vICMS>");
 		expect(montada.xml).toContain("<vPIS>11.55</vPIS><vCOFINS>53.20</vCOFINS><vOutro>0.00</vOutro><vNF>700.00</vNF>");
-		// Reforma tributária: grupo do item e total.
+		// Reforma tributária: grupo do item, total e vNFTot.
 		expect(montada.xml).toContain("<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>509.25</vBC>");
 		expect(montada.xml).toContain("<IBSCBSTot><vBCIBSCBS>509.25</vBCIBSCBS>");
+		expect(montada.xml).toContain("<vNFTot>705.09</vNFTot></total>");
+	});
+
+	it("suporta Nota de Débito, Nota de Crédito, cMunFGIBS e campos de pagamento NT 2024.002 válidos no XSD", () => {
+		const debito = montarNfe(
+			nfe({
+				finalidade: "debito",
+				tipoNotaDebito: "04",
+				municipioFatoGeradorIbs: "2927408",
+				presenca: "presencial_fora",
+				pagamentos: [
+					{
+						forma: "17",
+						valor: 700,
+						dataPagamento: "2026-12-10",
+						transacional: { cnpj: CNPJ_TESTE, uf: "BA" },
+						cartao: {
+							integracao: "integrado",
+							cnpjCredenciadora: "99888777000166",
+							bandeira: "99",
+							autorizacao: "PIX123456",
+							cnpjRecebedor: CNPJ_TESTE,
+							idTerminal: "POS-01",
+						},
+					},
+				],
+			}),
+			contexto,
+		);
+		expect(validar(assinar(debito.xml, "infNFe"), "nfe/nfe_v4.00.xsd")).toEqual([]);
+		expect(debito.xml).toContain("<cMunFGIBS>2927408</cMunFGIBS>");
+		expect(debito.xml).toContain("<finNFe>6</finNFe><tpNFDebito>04</tpNFDebito>");
+		expect(debito.xml).toContain("<dPag>2026-12-10</dPag>");
+		expect(debito.xml).toContain(`<CNPJPag>${CNPJ_TESTE}</CNPJPag><UFPag>BA</UFPag>`);
+		expect(debito.xml).toContain(`<CNPJReceb>${CNPJ_TESTE}</CNPJReceb><idTermPag>POS-01</idTermPag>`);
+
+		const credito = montarNfe(
+			nfe({ finalidade: "credito", tipoNotaCredito: "06" }),
+			contexto,
+		);
+		expect(validar(assinar(credito.xml, "infNFe"), "nfe/nfe_v4.00.xsd")).toEqual([]);
+		expect(credito.xml).toContain("<finNFe>5</finNFe><tpNFCredito>06</tpNFCredito>");
+
+		// Validações de consistência finalidade <-> tipoNotaDebito / tipoNotaCredito
+		expect(NfeInput.safeParse({ ...BASE_NFE, finalidade: "debito" }).success).toBe(false);
+		expect(NfeInput.safeParse({ ...BASE_NFE, finalidade: "credito" }).success).toBe(false);
+		expect(NfeInput.safeParse({ ...BASE_NFE, finalidade: "normal", tipoNotaDebito: "01" }).success).toBe(false);
+		expect(NfeInput.safeParse({ ...BASE_NFE, finalidade: "normal", tipoNotaCredito: "01" }).success).toBe(false);
 	});
 
 	it("em produção mantém o nome do destinatário e marca tpAmb 1", () => {

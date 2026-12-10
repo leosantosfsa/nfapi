@@ -327,6 +327,10 @@ const Pagamento = z.object({
 	valor,
 	/** Obrigatória quando a forma é 99. */
 	descricao: texto(60, 2).optional(),
+	/** Data do pagamento (dPag, NT 2024.002). */
+	dataPagamento: data.optional(),
+	/** Estabelecimento onde o pagamento foi processado quando distinto do emitente (CNPJPag/UFPag). */
+	transacional: z.object({ cnpj, uf: Uf }).optional(),
 	/** a_vista (0) ou a_prazo (1). */
 	indicador: z.enum(["a_vista", "a_prazo"]).optional(),
 	cartao: z
@@ -336,6 +340,10 @@ const Pagamento = z.object({
 			cnpjCredenciadora: cnpj.optional(),
 			bandeira: digitos(2).optional(),
 			autorizacao: texto(128).optional(),
+			/** CNPJ do beneficiário do pagamento (CNPJReceb, NT 2024.002). */
+			cnpjRecebedor: cnpj.optional(),
+			/** Identificador do terminal de pagamento (idTermPag, NT 2024.002). */
+			idTerminal: texto(40).optional(),
 		})
 		.optional(),
 });
@@ -384,8 +392,8 @@ const Comum = {
 		.describe(
 			"Prefira omitir: o cofre usa a hora da emissão, no fuso da UF. Se for informada, entra na comparação de conteúdo da referência, e uma NFC-e com data antiga é rejeitada pela SEFAZ.",
 		),
-	/** normal (1), complementar (2), ajuste (3), devolucao (4). */
-	finalidade: z.enum(["normal", "complementar", "ajuste", "devolucao"]).default("normal"),
+	/** normal (1), complementar (2), ajuste (3), devolucao (4), credito (5), debito (6). */
+	finalidade: z.enum(["normal", "complementar", "ajuste", "devolucao", "credito", "debito"]).default("normal"),
 	/** Chaves das notas referenciadas (obrigatório em devolução e complementar). */
 	notasReferenciadas: z.array(z.string().regex(/^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$/, "chave de acesso com 44 posições")).max(999).optional(),
 	/** Marketplace ou plataforma que intermediou a venda. */
@@ -437,6 +445,12 @@ export const NfeInput = z
 		/** saida (1) ou entrada (0). */
 		tipo: z.enum(["saida", "entrada"]).default("saida"),
 		dataSaida: dataHora.optional(),
+		/** Município de ocorrência do fato gerador do IBS/CBS (cMunFGIBS, IBGE 7 dígitos). */
+		municipioFatoGeradorIbs: digitos(7).optional(),
+		/** Tipo de Nota de Débito (tpNFDebito, 01 a 08 — obrigatório quando finalidade = debito). */
+		tipoNotaDebito: z.enum(["01", "02", "03", "04", "05", "06", "07", "08"]).optional(),
+		/** Tipo de Nota de Crédito (tpNFCredito, 01 a 06 — obrigatório quando finalidade = credito). */
+		tipoNotaCredito: z.enum(["01", "02", "03", "04", "05", "06"]).optional(),
 		consumidorFinal: z.boolean().default(false),
 		/** indPres: como o comprador estava presente na operação. */
 		presenca: z.enum(["nao_se_aplica", "presencial", "internet", "teleatendimento", "entrega_domicilio", "presencial_fora", "outros"]),
@@ -471,6 +485,18 @@ export const NfeInput = z
 		});
 		if ((pedido.finalidade === "devolucao" || pedido.finalidade === "complementar") && !pedido.notasReferenciadas?.length) {
 			ctx.addIssue({ code: "custom", path: ["notasReferenciadas"], message: "informe a nota referenciada" });
+		}
+		if (pedido.finalidade === "debito" && !pedido.tipoNotaDebito) {
+			ctx.addIssue({ code: "custom", path: ["tipoNotaDebito"], message: "informe tipoNotaDebito quando a finalidade for debito" });
+		}
+		if (pedido.finalidade !== "debito" && pedido.tipoNotaDebito) {
+			ctx.addIssue({ code: "custom", path: ["tipoNotaDebito"], message: "tipoNotaDebito só é usado quando a finalidade é debito" });
+		}
+		if (pedido.finalidade === "credito" && !pedido.tipoNotaCredito) {
+			ctx.addIssue({ code: "custom", path: ["tipoNotaCredito"], message: "informe tipoNotaCredito quando a finalidade for credito" });
+		}
+		if (pedido.finalidade !== "credito" && pedido.tipoNotaCredito) {
+			ctx.addIssue({ code: "custom", path: ["tipoNotaCredito"], message: "tipoNotaCredito só é usado quando a finalidade é credito" });
 		}
 	});
 export type NfeInput = z.infer<typeof NfeInput>;

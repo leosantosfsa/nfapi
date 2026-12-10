@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { EXEMPLO_CHAVE_RECEBIDA, EXEMPLO_NFCE, EXEMPLO_NFE, EXEMPLO_NFSE } from "./contrato-exemplos";
 import { CancelamentoNfe, CartaCorrecao, InutilizacaoInput, NfceInput, NfeInput } from "./nfe/schema";
-import { CancelamentoInput, NfseInput } from "./nfse";
+import { CancelamentoInput, CancelamentoSubstituicaoInput, NfseInput } from "./nfse";
 import { VAULT_VERSION } from "./protocol";
 import { ConsultarChaveInput, ManifestacaoInput, ManifestacaoPorChaveInput, SincronizarInput } from "./recebidas/schema";
 import { ExportacaoBase, TIPOS } from "./relatorios-schema";
@@ -915,6 +915,19 @@ export function contratoOpenApi(): Json {
 					responses: { "200": resposta("Cancelada, agora ou antes (`repetido`).", comRepetido(nfse)), ...erros(400, 401, 403, 404, 409, 422, 502) },
 				},
 			},
+			"/v1/nfse/{id}/cancelar-substituicao": {
+				post: {
+					tags: ["NFS-e"],
+					summary: "Cancela a NFS-e por substituição (evento e105102)",
+					parameters: [id],
+					requestBody: corpo(ref("CancelamentoSubstituicaoNfse"), {
+						motivo: "05",
+						justificativa: "Nota rejeitada pelo tomador e substituída por outra NFS-e",
+						chaveSubstituta: "35503082112223330001810000000000043261112345678901",
+					}),
+					responses: { "200": resposta("Cancelada por substituição (`repetido`).", comRepetido(nfse)), ...erros(400, 401, 403, 404, 409, 422, 502) },
+				},
+			},
 			"/v1/inutilizacoes": {
 				post: {
 					tags: ["Numeração"],
@@ -1019,6 +1032,7 @@ export function contratoOpenApi(): Json {
 				PedidoNfse: { allOf: [ref("Cabecalho"), esquema(NfseInput)] },
 				CancelamentoNfe: esquema(CancelamentoNfe),
 				CancelamentoNfse: esquema(CancelamentoInput),
+				CancelamentoSubstituicaoNfse: esquema(CancelamentoSubstituicaoInput),
 				CartaCorrecao: esquema(CartaCorrecao),
 				Inutilizacao: esquema(InutilizacaoInput),
 				EmissaoNfe,

@@ -14,8 +14,18 @@ export const CancelamentoInput = z.object({
 });
 export type CancelamentoInput = z.infer<typeof CancelamentoInput>;
 
+export const CancelamentoSubstituicaoInput = z.object({
+	/** Código de justificativa: 01 desenquadramento SN, 02 enquadramento SN, 03 inclusão imunidade, 04 exclusão imunidade, 05 rejeição tomador, 99 outros. */
+	motivo: z.enum(["01", "02", "03", "04", "05", "99"]),
+	justificativa: z.string().trim().min(15, "justificativa: mínimo de 15 caracteres").max(255).optional(),
+	/** Chave de acesso da NFS-e substituta (50 posições). */
+	chaveSubstituta: z.string().regex(/^[0-9A-Z]{50}$/, "chave de acesso da NFS-e substituta com 50 caracteres"),
+});
+export type CancelamentoSubstituicaoInput = z.infer<typeof CancelamentoSubstituicaoInput>;
+
 const MOTIVO = { erro_emissao: "1", servico_nao_prestado: "2", outros: "9" } as const;
 const EVENTO_CANCELAMENTO = "101101";
+const EVENTO_SUBSTITUICAO = "105102";
 
 export interface EventoContexto {
 	ambiente: Ambiente;
@@ -44,6 +54,32 @@ export function montarPedidoCancelamento(
 			tag("xDesc", "Cancelamento de NFS-e"),
 			tag("cMotivo", MOTIVO[input.motivo]),
 			tag("xMotivo", input.justificativa),
+		);
+	return {
+		id,
+		xml: `<pedRegEvento xmlns="${NAMESPACE}" versao="1.01"><infPedReg Id="${id}">${inf}</infPedReg></pedRegEvento>`,
+	};
+}
+
+/** Evento e105102: cancelamento de NFS-e por substituição, apontando para a chave substituta. */
+export function montarPedidoCancelamentoSubstituicao(
+	input: CancelamentoSubstituicaoInput,
+	ctx: EventoContexto,
+): { xml: string; id: string } {
+	if (!/^[0-9A-Z]{50}$/.test(ctx.chaveAcesso)) throw new Error("Chave de acesso inválida.");
+	const id = `PRE${ctx.chaveAcesso}${EVENTO_SUBSTITUICAO}`;
+	const inf =
+		tag("tpAmb", ctx.ambiente === "producao" ? "1" : "2") +
+		tag("verAplic", ctx.versaoAplicativo.slice(0, 20)) +
+		tag("dhEvento", agoraEmBrasilia(ctx.agora ?? new Date())) +
+		tag(ctx.autor.tipo === "cnpj" ? "CNPJAutor" : "CPFAutor", ctx.autor.numero) +
+		tag("chNFSe", ctx.chaveAcesso) +
+		grupo(
+			`e${EVENTO_SUBSTITUICAO}`,
+			tag("xDesc", "Cancelamento de NFS-e por Substituição"),
+			tag("cMotivo", input.motivo),
+			tag("xMotivo", input.justificativa),
+			tag("chSubstituta", input.chaveSubstituta),
 		);
 	return {
 		id,

@@ -48,7 +48,7 @@ type Item = PedidoNfe["itens"][number];
 type Icms = Item["impostos"]["icms"];
 
 const CRT = { simples_nacional: "1", simples_excesso: "2", normal: "3", mei: "4" } as const;
-const FINALIDADE = { normal: "1", complementar: "2", ajuste: "3", devolucao: "4" } as const;
+const FINALIDADE = { normal: "1", complementar: "2", ajuste: "3", devolucao: "4", credito: "5", debito: "6" } as const;
 const PRESENCA = {
 	nao_se_aplica: "0", presencial: "1", internet: "2", teleatendimento: "3",
 	entrega_domicilio: "4", presencial_fora: "5", outros: "9",
@@ -441,8 +441,12 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 			tag("serie", ctx.serie) + tag("nNF", ctx.numero) + tag("dhEmi", dataEmissao) +
 			(nfce ? "" : tag("dhSaiEnt", (pedido as NfeInput).dataSaida ? normalizarDataHora((pedido as NfeInput).dataSaida as string) : undefined)) +
 			tag("tpNF", nfce || (pedido as NfeInput).tipo === "saida" ? "1" : "0") + tag("idDest", destino) +
-			tag("cMunFG", emit.endereco.codigoMunicipio) + tag("tpImp", nfce ? "4" : "1") + tag("tpEmis", tpEmis) +
+			tag("cMunFG", emit.endereco.codigoMunicipio) +
+			tag("cMunFGIBS", nfce ? undefined : (pedido as NfeInput).municipioFatoGeradorIbs) +
+			tag("tpImp", nfce ? "4" : "1") + tag("tpEmis", tpEmis) +
 			tag("cDV", chave.slice(43)) + tag("tpAmb", homologacao ? "2" : "1") + tag("finNFe", FINALIDADE[pedido.finalidade]) +
+			tag("tpNFDebito", nfce ? undefined : (pedido as NfeInput).tipoNotaDebito) +
+			tag("tpNFCredito", nfce ? undefined : (pedido as NfeInput).tipoNotaCredito) +
 			tag("indFinal", nfce || (pedido as NfeInput).consumidorFinal ? "1" : "0") + tag("indPres", presenca) +
 			(semPresenca ? tag("indIntermed", pedido.intermediador ? "1" : "0") : "") +
 			tag("procEmi", "0") + tag("verProc", ctx.versaoAplicativo) +
@@ -489,6 +493,7 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 		.join("");
 
 	const vNF = t.vProd - t.vDesc - t.deduzido + t.vST + t.vFCPST + t.vFrete + t.vSeg + t.vOutro + t.vII + t.vIPI;
+	const vNFTot = vNF + (t.rtc.vIBSUF ?? 0) + (t.rtc.vIBSMun ?? 0) + (t.rtc.vCBS ?? 0) + (t.rtc.vIS ?? 0) + (t.rtc.vIBSSN ?? 0) + (t.rtc.vCBSSN ?? 0);
 	const r = (centavos: number) => (centavos / 100).toFixed(2);
 	const rtc = (chave: string) => r(t.rtc[chave] ?? 0);
 	const total = grupo(
@@ -525,7 +530,8 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 							(t.temEstorno ? grupo("gEstornoCred", tag("vIBSEstCred", rtc("vIBSEstCred")) + tag("vCBSEstCred", rtc("vCBSEstCred"))) : "") +
 							(t.temSimples ? grupo("gTribSN", tag("vIBSSN", rtc("vIBSSN")) + tag("vCBSSN", rtc("vCBSSN"))) : ""),
 					)
-				: ""),
+				: "") +
+			(t.temIbsCbs || t.temIs ? tag("vNFTot", r(vNFTot)) : ""),
 	);
 
 	const tr = pedido.transporte;
@@ -563,8 +569,16 @@ export function montarNfe(pedido: PedidoNfe, ctx: NfeContexto): NfeMontada {
 					"detPag",
 					tag("indPag", p.indicador ? (p.indicador === "a_vista" ? "0" : "1") : undefined) + tag("tPag", p.forma) +
 						tag("xPag", p.forma === "99" ? p.descricao : undefined) + tag("vPag", d2(p.valor)) +
+						tag("dPag", p.dataPagamento) +
+						(p.transacional ? tag("CNPJPag", p.transacional.cnpj) + tag("UFPag", p.transacional.uf) : "") +
 						(p.cartao
-							? grupo("card", tag("tpIntegra", p.cartao.integracao === "integrado" ? "1" : "2") + tag("CNPJ", p.cartao.cnpjCredenciadora) + tag("tBand", p.cartao.bandeira) + tag("cAut", p.cartao.autorizacao))
+							? grupo(
+									"card",
+									tag("tpIntegra", p.cartao.integracao === "integrado" ? "1" : "2") +
+										tag("CNPJ", p.cartao.cnpjCredenciadora) + tag("tBand", p.cartao.bandeira) +
+										tag("cAut", p.cartao.autorizacao) + tag("CNPJReceb", p.cartao.cnpjRecebedor) +
+										tag("idTermPag", p.cartao.idTerminal),
+								)
 							: ""),
 				),
 			)

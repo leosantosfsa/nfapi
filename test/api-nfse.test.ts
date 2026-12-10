@@ -228,6 +228,23 @@ describe("o cofre como API de emissão", () => {
 		expect(notas[0].arquivos.map((a: Json) => a.tipo)).toEqual(["nfse", "dps", "cancelamento"]);
 	});
 
+	it("cancela por substituição (evento e105102) apontando para a chave substituta", async () => {
+		const CHAVE_SUBSTITUTA = "35503082112223330001810000000000043261112345678901";
+		const nota = (await emitir()).json;
+		const res = await cliente("POST", `/v1/nfse/${nota.id}/cancelar-substituicao`, chave, {
+			motivo: "05",
+			justificativa: "Nota substituída após rejeição pelo tomador",
+			chaveSubstituta: CHAVE_SUBSTITUTA,
+		});
+		expect(res.status).toBe(200);
+		expect(res.json.situacao).toBe("cancelada");
+		expect(eventos()).toHaveLength(1);
+		const corpo = JSON.parse(atob(eventos()[0]?.bodyB64 ?? "")) as { pedidoRegistroEventoXmlGZipB64: string };
+		const evento = await gunzipBase64(corpo.pedidoRegistroEventoXmlGZipB64);
+		expect(evento).toContain(`<infPedReg Id="PRE${CHAVE}105102">`);
+		expect(evento).toContain(`<chSubstituta>${CHAVE_SUBSTITUTA}</chSubstituta>`);
+	});
+
 	it("o painel cancela localmente as notas emitidas por este cofre", async () => {
 		await emitir();
 		const res = await admin("/admin/notas/cancelar", { method: "POST", body: JSON.stringify({ chaveAcesso: CHAVE, ...motivo }) });

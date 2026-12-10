@@ -1,5 +1,11 @@
 export { type DpsContexto, type DpsMontada, NAMESPACE, idDps, montarDps } from "./dps";
-export { CancelamentoInput, type EventoContexto, montarPedidoCancelamento } from "./evento";
+export {
+	CancelamentoInput,
+	CancelamentoSubstituicaoInput,
+	type EventoContexto,
+	montarPedidoCancelamento,
+	montarPedidoCancelamentoSubstituicao,
+} from "./evento";
 export { Endereco, NfseInput, RegimeTributario, Tomador } from "./schema";
 export {
 	type Mensagem,

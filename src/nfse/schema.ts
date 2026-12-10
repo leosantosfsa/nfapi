@@ -92,6 +92,19 @@ export const NfseInput = z.object({
 	dataEmissao: z.iso.datetime({ offset: true }).optional(),
 	/** Data de competência (AAAA-MM-DD). Padrão: o dia da emissão. */
 	dataCompetencia: z.iso.date().optional(),
+	/** Finalidade da emissão no padrão NT 009: 0 regular, 1 nota de crédito, 2 nota de débito. */
+	finalidade: z.enum(["0", "1", "2"]).default("0"),
+	/** Chave da NFS-e rejeitada pelo tomador/intermediário (NT 009). */
+	chaveRejeitada: z.string().regex(/^[0-9A-Z]{50}$/, "chave de acesso da NFS-e com 50 caracteres").optional(),
+	/** Dados da NFS-e a ser substituída (subst). */
+	substituicao: z
+		.object({
+			chaveSubstituida: z.string().regex(/^[0-9A-Z]{50}$/, "chave de acesso da NFS-e com 50 caracteres"),
+			/** 01 desenquadramento SN, 02 enquadramento SN, 03 inclusão imunidade, 04 exclusão imunidade, 05 rejeição tomador, 99 outros. */
+			motivo: z.enum(["01", "02", "03", "04", "05", "99"]),
+			justificativa: texto(255).optional(),
+		})
+		.optional(),
 
 	prestador: z.object({
 		/** Município do prestador (código IBGE), que é o município emissor da nota. */
@@ -152,6 +165,34 @@ export const NfseInput = z.object({
 			.optional(),
 		totalTributos: TotalTributos.default({ tipo: "nao_informado" }),
 	}),
+
+	/** Reforma tributária (IBS e CBS) na NFS-e Nacional. */
+	ibsCbs: z
+		.object({
+			consumoPessoal: z.boolean().optional(),
+			codigoIndicadorOperacao: digitos(6, "codigoIndicadorOperacao").optional(),
+			tipoOperacao: z.enum(["1", "2", "3", "4", "5"]).optional(),
+			notasReferenciadas: z.array(z.string().regex(/^[0-9A-Z]{50}$/, "chave de acesso da NFS-e com 50 caracteres")).max(99).optional(),
+			tipoEnteGovernamental: z.enum(["1", "2", "3", "4"]).optional(),
+			indicadorDestinatario: z.enum(["0", "1"]).default("0"),
+			cst: digitos(3, "cst"),
+			classificacao: digitos(6, "classificacao"),
+			codigoCreditoPresumido: digitos(2, "codigoCreditoPresumido").optional(),
+			tributacaoRegular: z
+				.object({
+					cst: digitos(3, "cst"),
+					classificacao: digitos(6, "classificacao"),
+				})
+				.optional(),
+			diferimento: z
+				.object({
+					percentualUf: percentual(100),
+					percentualMunicipio: percentual(100),
+					percentualCbs: percentual(100),
+				})
+				.optional(),
+		})
+		.optional(),
 });
 
 export type NfseInput = z.infer<typeof NfseInput>;

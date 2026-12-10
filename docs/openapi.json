@@ -2,7 +2,7 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "Cofre NFapi",
-		"version": "0.11.2",
+		"version": "0.11.2-1",
 		"description": "API de emissão de notas fiscais do cofre NFapi, que roda na conta Cloudflare do emitente. Todas as chamadas levam uma chave de API criada na tela /setup do cofre. O cofre não calcula imposto: o sistema que chama informa bases, alíquotas e valores; o cofre numera, monta o XML, soma os totais, assina, transmite e arquiva. Erros vêm sempre como `{ \"erro\": { \"codigo\", \"mensagem\" } }`.",
 		"license": {
 			"name": "MIT"
@@ -4523,6 +4523,158 @@
 				}
 			}
 		},
+		"/v1/nfse/{id}/cancelar-substituicao": {
+			"post": {
+				"tags": [
+					"NFS-e"
+				],
+				"summary": "Cancela a NFS-e por substituição (evento e105102)",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Id da emissão no cofre."
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/CancelamentoSubstituicaoNfse"
+							},
+							"example": {
+								"motivo": "05",
+								"justificativa": "Nota rejeitada pelo tomador e substituída por outra NFS-e",
+								"chaveSubstituta": "35503082112223330001810000000000043261112345678901"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Cancelada por substituição (`repetido`).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"allOf": [
+										{
+											"$ref": "#/components/schemas/EmissaoNfse"
+										},
+										{
+											"type": "object",
+											"properties": {
+												"repetido": {
+													"type": "boolean",
+													"description": "true quando o evento já estava registrado e nada novo foi enviado ao governo. Use para não lançar o efeito duas vezes."
+												}
+											},
+											"required": [
+												"repetido"
+											]
+										}
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Pedido inválido. `erro.mensagem` aponta o campo.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Chave de API ausente, inválida ou revogada.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "A chave só opera em homologação.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Emissão inexistente.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Conflito: referência em andamento, referência reenviada com outro conteúdo, certificado ausente ou nota em situação que não permite a operação.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "Recusado pelo governo ou barrado pelo cofre antes de transmitir. Com rejeição, o corpo traz a emissão e as mensagens (cStat e xMotivo).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Falha inesperada do cofre (erro_interno). Pode ser repetido; com referência, a repetição é segura.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Sem resposta conclusiva do governo. Repita o pedido com a mesma referência: o cofre consulta antes de reenviar.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "O cofre não está pronto para atender (cofre_nao_configurado): a instalação não foi concluída.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/v1/inutilizacoes": {
 			"post": {
 				"tags": [
@@ -5507,7 +5659,9 @@
 									"normal",
 									"complementar",
 									"ajuste",
-									"devolucao"
+									"devolucao",
+									"credito",
+									"debito"
 								]
 							},
 							"notasReferenciadas": {
@@ -7088,6 +7242,55 @@
 											"minLength": 2,
 											"maxLength": 60
 										},
+										"dataPagamento": {
+											"type": "string",
+											"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+										},
+										"transacional": {
+											"type": "object",
+											"properties": {
+												"cnpj": {
+													"type": "string",
+													"pattern": "^[0-9A-Z]{12}\\d{2}$"
+												},
+												"uf": {
+													"type": "string",
+													"enum": [
+														"AC",
+														"AL",
+														"AM",
+														"AP",
+														"BA",
+														"CE",
+														"DF",
+														"ES",
+														"GO",
+														"MA",
+														"MG",
+														"MS",
+														"MT",
+														"PA",
+														"PB",
+														"PE",
+														"PI",
+														"PR",
+														"RJ",
+														"RN",
+														"RO",
+														"RR",
+														"RS",
+														"SC",
+														"SE",
+														"SP",
+														"TO"
+													]
+												}
+											},
+											"required": [
+												"cnpj",
+												"uf"
+											]
+										},
 										"indicador": {
 											"type": "string",
 											"enum": [
@@ -7118,6 +7321,15 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 128
+												},
+												"cnpjRecebedor": {
+													"type": "string",
+													"pattern": "^[0-9A-Z]{12}\\d{2}$"
+												},
+												"idTerminal": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 40
 												}
 											}
 										}
@@ -7174,6 +7386,23 @@
 									"telefone"
 								]
 							},
+							"autorizados": {
+								"maxItems": 10,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"cnpj": {
+											"type": "string",
+											"pattern": "^[0-9A-Z]{12}\\d{2}$"
+										},
+										"cpf": {
+											"type": "string",
+											"pattern": "^\\d{11}$"
+										}
+									}
+								}
+							},
 							"tipo": {
 								"default": "saida",
 								"type": "string",
@@ -7185,6 +7414,34 @@
 							"dataSaida": {
 								"type": "string",
 								"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+							},
+							"municipioFatoGeradorIbs": {
+								"type": "string",
+								"pattern": "^\\d{7}$"
+							},
+							"tipoNotaDebito": {
+								"type": "string",
+								"enum": [
+									"01",
+									"02",
+									"03",
+									"04",
+									"05",
+									"06",
+									"07",
+									"08"
+								]
+							},
+							"tipoNotaCredito": {
+								"type": "string",
+								"enum": [
+									"01",
+									"02",
+									"03",
+									"04",
+									"05",
+									"06"
+								]
 							},
 							"consumidorFinal": {
 								"default": false,
@@ -7709,7 +7966,9 @@
 									"normal",
 									"complementar",
 									"ajuste",
-									"devolucao"
+									"devolucao",
+									"credito",
+									"debito"
 								]
 							},
 							"notasReferenciadas": {
@@ -9290,6 +9549,55 @@
 											"minLength": 2,
 											"maxLength": 60
 										},
+										"dataPagamento": {
+											"type": "string",
+											"pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+										},
+										"transacional": {
+											"type": "object",
+											"properties": {
+												"cnpj": {
+													"type": "string",
+													"pattern": "^[0-9A-Z]{12}\\d{2}$"
+												},
+												"uf": {
+													"type": "string",
+													"enum": [
+														"AC",
+														"AL",
+														"AM",
+														"AP",
+														"BA",
+														"CE",
+														"DF",
+														"ES",
+														"GO",
+														"MA",
+														"MG",
+														"MS",
+														"MT",
+														"PA",
+														"PB",
+														"PE",
+														"PI",
+														"PR",
+														"RJ",
+														"RN",
+														"RO",
+														"RR",
+														"RS",
+														"SC",
+														"SE",
+														"SP",
+														"TO"
+													]
+												}
+											},
+											"required": [
+												"cnpj",
+												"uf"
+											]
+										},
 										"indicador": {
 											"type": "string",
 											"enum": [
@@ -9320,6 +9628,15 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 128
+												},
+												"cnpjRecebedor": {
+													"type": "string",
+													"pattern": "^[0-9A-Z]{12}\\d{2}$"
+												},
+												"idTerminal": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 40
 												}
 											}
 										}
@@ -9375,6 +9692,23 @@
 									"email",
 									"telefone"
 								]
+							},
+							"autorizados": {
+								"maxItems": 10,
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"cnpj": {
+											"type": "string",
+											"pattern": "^[0-9A-Z]{12}\\d{2}$"
+										},
+										"cpf": {
+											"type": "string",
+											"pattern": "^\\d{11}$"
+										}
+									}
+								}
 							},
 							"presenca": {
 								"default": "presencial",
@@ -9745,6 +10079,48 @@
 								"type": "string",
 								"format": "date",
 								"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+							},
+							"finalidade": {
+								"default": "0",
+								"type": "string",
+								"enum": [
+									"0",
+									"1",
+									"2"
+								]
+							},
+							"chaveRejeitada": {
+								"type": "string",
+								"pattern": "^[0-9A-Z]{50}$"
+							},
+							"substituicao": {
+								"type": "object",
+								"properties": {
+									"chaveSubstituida": {
+										"type": "string",
+										"pattern": "^[0-9A-Z]{50}$"
+									},
+									"motivo": {
+										"type": "string",
+										"enum": [
+											"99",
+											"01",
+											"02",
+											"03",
+											"04",
+											"05"
+										]
+									},
+									"justificativa": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 255
+									}
+								},
+								"required": [
+									"chaveSubstituida",
+									"motivo"
+								]
 							},
 							"prestador": {
 								"type": "object",
@@ -10182,6 +10558,111 @@
 								"required": [
 									"issqn"
 								]
+							},
+							"ibsCbs": {
+								"type": "object",
+								"properties": {
+									"consumoPessoal": {
+										"type": "boolean"
+									},
+									"codigoIndicadorOperacao": {
+										"type": "string",
+										"pattern": "^\\d{6}$"
+									},
+									"tipoOperacao": {
+										"type": "string",
+										"enum": [
+											"1",
+											"2",
+											"3",
+											"4",
+											"5"
+										]
+									},
+									"notasReferenciadas": {
+										"maxItems": 99,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"pattern": "^[0-9A-Z]{50}$"
+										}
+									},
+									"tipoEnteGovernamental": {
+										"type": "string",
+										"enum": [
+											"1",
+											"2",
+											"3",
+											"4"
+										]
+									},
+									"indicadorDestinatario": {
+										"default": "0",
+										"type": "string",
+										"enum": [
+											"0",
+											"1"
+										]
+									},
+									"cst": {
+										"type": "string",
+										"pattern": "^\\d{3}$"
+									},
+									"classificacao": {
+										"type": "string",
+										"pattern": "^\\d{6}$"
+									},
+									"codigoCreditoPresumido": {
+										"type": "string",
+										"pattern": "^\\d{2}$"
+									},
+									"tributacaoRegular": {
+										"type": "object",
+										"properties": {
+											"cst": {
+												"type": "string",
+												"pattern": "^\\d{3}$"
+											},
+											"classificacao": {
+												"type": "string",
+												"pattern": "^\\d{6}$"
+											}
+										},
+										"required": [
+											"cst",
+											"classificacao"
+										]
+									},
+									"diferimento": {
+										"type": "object",
+										"properties": {
+											"percentualUf": {
+												"type": "number",
+												"minimum": 0,
+												"maximum": 100
+											},
+											"percentualMunicipio": {
+												"type": "number",
+												"minimum": 0,
+												"maximum": 100
+											},
+											"percentualCbs": {
+												"type": "number",
+												"minimum": 0,
+												"maximum": 100
+											}
+										},
+										"required": [
+											"percentualUf",
+											"percentualMunicipio",
+											"percentualCbs"
+										]
+									}
+								},
+								"required": [
+									"cst",
+									"classificacao"
+								]
 							}
 						},
 						"required": [
@@ -10226,6 +10707,35 @@
 				"required": [
 					"motivo",
 					"justificativa"
+				]
+			},
+			"CancelamentoSubstituicaoNfse": {
+				"type": "object",
+				"properties": {
+					"motivo": {
+						"type": "string",
+						"enum": [
+							"99",
+							"01",
+							"02",
+							"03",
+							"04",
+							"05"
+						]
+					},
+					"justificativa": {
+						"type": "string",
+						"minLength": 15,
+						"maxLength": 255
+					},
+					"chaveSubstituta": {
+						"type": "string",
+						"pattern": "^[0-9A-Z]{50}$"
+					}
+				},
+				"required": [
+					"motivo",
+					"chaveSubstituta"
 				]
 			},
 			"CartaCorrecao": {
