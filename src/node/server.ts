@@ -16,6 +16,7 @@ import { createFsR2Bucket } from "./r2-fs";
 
 export interface NodeVaultOptions {
 	vaultSecret?: string;
+	accountantSecret?: string;
 	dataDir?: string;
 	dbPath?: string;
 	docsDir?: string;
@@ -117,6 +118,7 @@ export function createNodeVault(options: NodeVaultOptions = {}): NodeVaultInstan
 	const migrationsDir = path.resolve(options.migrationsDir ?? process.env.MIGRATIONS_DIR ?? "migrations");
 	const caDir = path.resolve(options.caDir ?? process.env.CA_DIR ?? path.join("container", "ca"));
 	const vaultSecret = options.vaultSecret ?? process.env.VAULT_SECRET ?? "";
+	const accountantSecret = options.accountantSecret ?? process.env.ACCOUNTANT_SECRET;
 	const publicUrl = options.publicUrl ?? process.env.PUBLIC_URL;
 	const trustProxy =
 		options.trustProxy ?? !["false", "0"].includes((process.env.TRUST_PROXY ?? "true").toLowerCase());
@@ -137,6 +139,7 @@ export function createNodeVault(options: NodeVaultOptions = {}): NodeVaultInstan
 		DB: sqlite.db,
 		DOCS: docs,
 		VAULT_SECRET: vaultSecret,
+		ACCOUNTANT_SECRET: accountantSecret,
 		SELF_HOSTED: true,
 		UPDATE_REPO: options.updateRepo ?? process.env.NFAPI_UPDATE_REPO,
 		UPDATE_REF: options.updateRef ?? process.env.NFAPI_UPDATE_REF,

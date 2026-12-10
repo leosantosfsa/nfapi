@@ -134,7 +134,8 @@ export function registrarApiRelatorios(app: Hono<Ctx>) {
 	app.post("/admin/painel/exportacoes", async (c) => {
 		const input = ExportacaoInput.safeParse(await c.req.json().catch(() => null));
 		if (!input.success) return falhaDoPainel(c, 400, problema(input.error));
-		return c.json(await exportacaoJson(c, await criarExportacao(c.env, { ...periodo(input.data), incluir: input.data.incluir }, "admin")), 201);
+		const actor = c.get("actor") ?? "admin";
+		return c.json(await exportacaoJson(c, await criarExportacao(c.env, { ...periodo(input.data), incluir: input.data.incluir }, actor)), 201);
 	});
 
 	app.get("/admin/painel/exportacoes/:id", async (c) => {

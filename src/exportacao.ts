@@ -9,10 +9,10 @@
 
 import type { AppEnv } from "./app";
 import type { Ambiente } from "./fiscal/dados";
-import type { ValoresFiscais } from "./fiscal/resumo";
+import { type ValoresFiscais, extrairEventoXml, extrairItensNfe } from "./fiscal/resumo";
 import { type Aba, type Coluna, planilhaXlsx } from "./planilha";
 import type { Tipo } from "./relatorios-schema";
-import { type NotaEmitida, type NotaRecebida, type Periodo, completarFiscal, emitidasDoPeriodo, recebidasDoPeriodo } from "./relatorios";
+import { type LacunaNumeracao, type NotaEmitida, type NotaRecebida, type Periodo, auditarNumeracao, completarFiscal, emitidasDoPeriodo, recebidasDoPeriodo } from "./relatorios";
 import * as store from "./store";
 import { type EntradaZip, zipStream } from "./zip";
 
@@ -123,6 +123,7 @@ const IMPOSTOS: { campo: keyof ValoresFiscais; titulo: string }[] = [
 	{ campo: "produtos", titulo: "Produtos" }, { campo: "servicos", titulo: "Serviços" }, { campo: "desconto", titulo: "Desconto" }, { campo: "frete", titulo: "Frete" },
 	{ campo: "icms", titulo: "ICMS" }, { campo: "icmsSt", titulo: "ICMS ST" }, { campo: "fcp", titulo: "FCP" }, { campo: "ipi", titulo: "IPI" },
 	{ campo: "pis", titulo: "PIS" }, { campo: "cofins", titulo: "COFINS" }, { campo: "ii", titulo: "II" }, { campo: "iss", titulo: "ISS" },
+	{ campo: "issRetido", titulo: "ISS Retido" }, { campo: "irrf", titulo: "IRRF" }, { campo: "csll", titulo: "CSLL" }, { campo: "inss", titulo: "INSS/CP" },
 	{ campo: "ibs", titulo: "IBS" }, { campo: "cbs", titulo: "CBS" }, { campo: "is", titulo: "IS" },
 ];
 const colunasDeImpostos: Coluna[] = IMPOSTOS.map((i) => ({ titulo: i.titulo, tipo: "valor", largura: 12 }));
@@ -133,7 +134,7 @@ function abaDeEmitidas(notas: NotaEmitida[]): Aba {
 	return {
 		nome: "Emitidas",
 		colunas: [
-			{ titulo: "Documento", tipo: "texto", largura: 11 }, { titulo: "Série", tipo: "texto", largura: 8 }, { titulo: "Número", tipo: "texto", largura: 10 },
+			{ titulo: "Documento", tipo: "texto", largura: 11 }, { titulo: "Tipo", tipo: "texto", largura: 9 }, { titulo: "Série", tipo: "texto", largura: 8 }, { titulo: "Número", tipo: "texto", largura: 10 },
 			{ titulo: "Chave de acesso", tipo: "texto", largura: 48 }, { titulo: "Emissão", tipo: "texto", largura: 17 }, { titulo: "Situação", tipo: "texto", largura: 15 },
 			{ titulo: "Destinatário", tipo: "texto", largura: 36 }, { titulo: "CPF/CNPJ", tipo: "texto", largura: 17 }, { titulo: "UF", tipo: "texto", largura: 5 },
 			{ titulo: "Natureza", tipo: "texto", largura: 28 }, { titulo: "CFOP", tipo: "texto", largura: 12 }, { titulo: "Valor total", tipo: "valor", largura: 14 },
@@ -141,7 +142,7 @@ function abaDeEmitidas(notas: NotaEmitida[]): Aba {
 			{ titulo: "Protocolo", tipo: "texto", largura: 18 }, { titulo: "Referência", tipo: "texto", largura: 18 },
 		],
 		linhas: notas.map((n) => [
-			NOMES[n.kind], n.serie, n.kind === "nfse" ? (n.fiscalNumber ?? "") : String(n.number), n.accessKey, dataHora(n.issuedAt), SITUACOES[n.status] ?? n.status,
+			NOMES[n.kind], n.fiscal?.tipoOperacao === "entrada" ? "Entrada" : "Saída", n.serie, n.kind === "nfse" ? (n.fiscalNumber ?? "") : String(n.number), n.accessKey, dataHora(n.issuedAt), SITUACOES[n.status] ?? n.status,
 			n.recipientName, n.recipientDoc, n.fiscal?.destinatario?.uf ?? null, n.fiscal?.natureza ?? null, cfopsDe(n.fiscal), n.value,
 			...impostosDe(n.fiscal),
 			n.protocol, n.reference,
@@ -179,10 +180,159 @@ function abaDeRecebidas(notas: NotaRecebida[]): Aba {
 const COM_XML = new Set(["autorizada", "cancelada", "denegada"]);
 const EVENTOS = new Set(["cancelamento", "carta_correcao"]);
 
+const MAX_XML_ANALITICO = 150;
+
+interface EventoParaAba {
+	modelo: NotaEmitida["kind"];
+	serie: string;
+	numero: string;
+	chaveAcesso: string;
+	chaveDoc: string;
+}
+
+async function abaDeItens(env: AppEnv, emitidas: NotaEmitida[], recebidas: NotaRecebida[]): Promise<Aba | null> {
+	const linhas: (string | number | null)[][] = [];
+	let lidas = 0;
+	const fontes: { origem: string; modelo: string; tipo: string; serie: string; numero: string; chaveAcesso: string | null; docKey: string }[] = [];
+	for (const n of emitidas) {
+		if ((n.kind === "nfe" || n.kind === "nfce") && COM_XML.has(n.status) && n.documentKey) {
+			fontes.push({
+				origem: "Emitida",
+				modelo: NOMES[n.kind],
+				tipo: n.fiscal?.tipoOperacao === "entrada" ? "Entrada" : "Saída",
+				serie: n.serie,
+				numero: String(n.number),
+				chaveAcesso: n.accessKey,
+				docKey: n.documentKey,
+			});
+		}
+	}
+	for (const n of recebidas) {
+		if (n.xmlKey) {
+			fontes.push({
+				origem: "Recebida",
+				modelo: "NF-e",
+				tipo: "Entrada",
+				serie: String(Number(n.accessKey.slice(22, 25))),
+				numero: String(Number(n.accessKey.slice(25, 34))),
+				chaveAcesso: n.accessKey,
+				docKey: n.xmlKey,
+			});
+		}
+	}
+	for (const f of fontes) {
+		if (lidas >= MAX_XML_ANALITICO) break;
+		lidas++;
+		const objeto = await store.getDocument(env.DOCS, f.docKey);
+		if (!objeto) continue;
+		for (const item of extrairItensNfe(await objeto.text())) {
+			linhas.push([
+				f.origem, f.modelo, f.tipo, f.serie, f.numero, f.chaveAcesso,
+				item.nItem, item.codigo, item.descricao, item.ncm, item.cest, item.cfop, item.cstCsosn, item.cClassTrib,
+				item.quantidade, item.valorUnitario, item.valorTotal, item.desconto, item.bcIcms, item.icms, item.icmsSt,
+				item.ipi, item.pis, item.cofins, item.difal, item.ibs, item.cbs, item.is,
+			]);
+		}
+	}
+	if (linhas.length === 0) return null;
+	return {
+		nome: "Itens",
+		colunas: [
+			{ titulo: "Origem", tipo: "texto", largura: 10 }, { titulo: "Documento", tipo: "texto", largura: 11 },
+			{ titulo: "Tipo", tipo: "texto", largura: 9 }, { titulo: "Série", tipo: "texto", largura: 8 },
+			{ titulo: "Número", tipo: "texto", largura: 10 }, { titulo: "Chave de acesso", tipo: "texto", largura: 48 },
+			{ titulo: "Item", tipo: "inteiro", largura: 7 }, { titulo: "Código", tipo: "texto", largura: 16 },
+			{ titulo: "Descrição", tipo: "texto", largura: 36 }, { titulo: "NCM", tipo: "texto", largura: 10 },
+			{ titulo: "CEST", tipo: "texto", largura: 10 }, { titulo: "CFOP", tipo: "texto", largura: 8 },
+			{ titulo: "CST/CSOSN", tipo: "texto", largura: 11 }, { titulo: "cClassTrib", tipo: "texto", largura: 11 },
+			{ titulo: "Qtd", tipo: "valor", largura: 10 }, { titulo: "Valor Unit.", tipo: "valor", largura: 12 },
+			{ titulo: "Valor Prod.", tipo: "valor", largura: 13 }, { titulo: "Desconto", tipo: "valor", largura: 11 },
+			{ titulo: "BC ICMS", tipo: "valor", largura: 12 }, { titulo: "ICMS", tipo: "valor", largura: 11 },
+			{ titulo: "ICMS ST", tipo: "valor", largura: 11 }, { titulo: "IPI", tipo: "valor", largura: 11 },
+			{ titulo: "PIS", tipo: "valor", largura: 11 }, { titulo: "COFINS", tipo: "valor", largura: 11 },
+			{ titulo: "DIFAL", tipo: "valor", largura: 11 }, { titulo: "IBS", tipo: "valor", largura: 11 },
+			{ titulo: "CBS", tipo: "valor", largura: 11 }, { titulo: "IS", tipo: "valor", largura: 11 },
+		],
+		linhas,
+	};
+}
+
+function abaDeRetencoesNfse(emitidas: NotaEmitida[]): Aba | null {
+	const nfses = emitidas.filter((n) => n.kind === "nfse" && n.status === "autorizada");
+	if (nfses.length === 0) return null;
+	return {
+		nome: "Retencoes NFSe",
+		colunas: [
+			{ titulo: "Série", tipo: "texto", largura: 8 }, { titulo: "Número", tipo: "texto", largura: 10 },
+			{ titulo: "Chave de acesso", tipo: "texto", largura: 52 }, { titulo: "Emissão", tipo: "texto", largura: 17 },
+			{ titulo: "Tomador", tipo: "texto", largura: 34 }, { titulo: "CPF/CNPJ", tipo: "texto", largura: 17 },
+			{ titulo: "Serviço", tipo: "texto", largura: 18 }, { titulo: "Valor Serviço", tipo: "valor", largura: 14 },
+			{ titulo: "Desconto", tipo: "valor", largura: 12 }, { titulo: "ISS", tipo: "valor", largura: 12 },
+			{ titulo: "ISS Retido", tipo: "valor", largura: 12 }, { titulo: "PIS", tipo: "valor", largura: 12 },
+			{ titulo: "COFINS", tipo: "valor", largura: 12 }, { titulo: "IRRF", tipo: "valor", largura: 12 },
+			{ titulo: "CSLL", tipo: "valor", largura: 12 }, { titulo: "INSS/CP", tipo: "valor", largura: 12 },
+			{ titulo: "Valor Líquido", tipo: "valor", largura: 14 },
+		],
+		linhas: nfses.map((n) => {
+			const v = n.fiscal?.valores;
+			return [
+				n.serie, n.fiscalNumber ?? "", n.accessKey, dataHora(n.issuedAt), n.recipientName, n.recipientDoc,
+				n.fiscal?.natureza ?? null, v?.servicos ?? n.value, v?.desconto ?? null, v?.iss ?? null,
+				v?.issRetido ?? null, v?.pis ?? null, v?.cofins ?? null, v?.irrf ?? null, v?.csll ?? null, v?.inss ?? null,
+				v?.total ?? n.value,
+			];
+		}),
+	};
+}
+
+async function abaDeEventos(env: AppEnv, eventos: EventoParaAba[]): Promise<Aba | null> {
+	if (eventos.length === 0) return null;
+	const linhas: (string | number | null)[][] = [];
+	for (const ev of eventos.slice(0, MAX_XML_ANALITICO)) {
+		const objeto = await store.getDocument(env.DOCS, ev.chaveDoc);
+		if (!objeto) continue;
+		const lido = extrairEventoXml(await objeto.text());
+		if (!lido) continue;
+		linhas.push([
+			NOMES[ev.modelo], ev.serie, ev.numero, ev.chaveAcesso,
+			lido.descricao, lido.sequencia, dataHora(lido.dataHora), lido.protocolo, lido.detalhe,
+		]);
+	}
+	if (linhas.length === 0) return null;
+	return {
+		nome: "Eventos",
+		colunas: [
+			{ titulo: "Documento", tipo: "texto", largura: 11 }, { titulo: "Série", tipo: "texto", largura: 8 },
+			{ titulo: "Número", tipo: "texto", largura: 10 }, { titulo: "Chave de acesso", tipo: "texto", largura: 48 },
+			{ titulo: "Evento", tipo: "texto", largura: 24 }, { titulo: "Sequência", tipo: "inteiro", largura: 10 },
+			{ titulo: "Data/Hora", tipo: "texto", largura: 17 }, { titulo: "Protocolo", tipo: "texto", largura: 18 },
+			{ titulo: "Justificativa / Correção", tipo: "texto", largura: 50 },
+		],
+		linhas,
+	};
+}
+
+function abaDeNumeracao(lacunas: LacunaNumeracao[]): Aba | null {
+	if (lacunas.length === 0) return null;
+	return {
+		nome: "Quebra de Sequencia",
+		colunas: [
+			{ titulo: "Documento", tipo: "texto", largura: 11 }, { titulo: "Série", tipo: "texto", largura: 8 },
+			{ titulo: "Nº Inicial", tipo: "inteiro", largura: 12 }, { titulo: "Nº Final", tipo: "inteiro", largura: 12 },
+			{ titulo: "Quantidade", tipo: "inteiro", largura: 12 }, { titulo: "Situação", tipo: "texto", largura: 14 },
+		],
+		linhas: lacunas.map((l) => [
+			NOMES[l.modelo], l.serie, l.numeroInicial, l.numeroFinal, l.quantidade,
+			l.situacao === "inutilizada" ? "Inutilizada" : "Pendente",
+		]),
+	};
+}
+
 async function montar(env: AppEnv, exp: Exportacao): Promise<{ entradas: Entrada[]; contagem: Record<string, number>; planilha: Uint8Array }> {
 	const p: Periodo = { de: exp.de, ate: exp.ate, environment: exp.environment };
 	const quer = (t: Tipo) => exp.incluir.includes(t);
 	const entradas: Entrada[] = [];
+	const eventosParaAba: EventoParaAba[] = [];
 	const contagem: Record<string, number> = {};
 	const contar = (tipo: string) => {
 		contagem[tipo] = (contagem[tipo] ?? 0) + 1;
@@ -213,6 +363,15 @@ async function montar(env: AppEnv, exp: Exportacao): Promise<{ entradas: Entrada
 			} else if (EVENTOS.has(meta.tipo) && quer("eventos")) {
 				entradas.push({ caminho: `emitidas/${nota.kind}/eventos/${nomeDe(d.key)}`, chave: d.key });
 				contar("eventos");
+				if (nota.accessKey) {
+					eventosParaAba.push({
+						modelo: nota.kind,
+						serie: nota.serie,
+						numero: nota.kind === "nfse" ? (nota.fiscalNumber ?? "") : String(nota.number),
+						chaveAcesso: nota.accessKey,
+						chaveDoc: d.key,
+					});
+				}
 			}
 		}
 		if (results.length < 2000) break;
@@ -259,7 +418,22 @@ async function montar(env: AppEnv, exp: Exportacao): Promise<{ entradas: Entrada
 		if (results.length < 2000) break;
 	}
 
-	const abas = [...(emitidas.length > 0 || exp.incluir.some((t) => t === "nfse" || t === "nfe" || t === "nfce") ? [abaDeEmitidas(emitidas)] : []), ...(quer("recebidas") ? [abaDeRecebidas(recebidas)] : [])];
+	const [itensAba, eventosAba, lacunas] = await Promise.all([
+		abaDeItens(env, emitidas, recebidas),
+		abaDeEventos(env, eventosParaAba),
+		auditarNumeracao(env.DB, p),
+	]);
+	const retencoesAba = abaDeRetencoesNfse(emitidas);
+	const numeracaoAba = abaDeNumeracao(lacunas);
+
+	const abas: Aba[] = [
+		...(emitidas.length > 0 || exp.incluir.some((t) => t === "nfse" || t === "nfe" || t === "nfce") ? [abaDeEmitidas(emitidas)] : []),
+		...(quer("recebidas") ? [abaDeRecebidas(recebidas)] : []),
+		...(itensAba ? [itensAba] : []),
+		...(retencoesAba ? [retencoesAba] : []),
+		...(eventosAba ? [eventosAba] : []),
+		...(numeracaoAba ? [numeracaoAba] : []),
+	];
 	const planilha = await planilhaXlsx(abas.length > 0 ? abas : [abaDeEmitidas([])], new Date(exp.createdAt));
 	return { entradas, contagem, planilha };
 }

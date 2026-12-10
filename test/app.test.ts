@@ -126,7 +126,8 @@ describe("acesso", () => {
 			expect((await admin(rota, { method })).status).toBe(404);
 		}
 		const status = (await (await admin("/admin/status")).json()) as Json;
-		expect(Object.keys(status).sort()).toEqual(["allowProduction", "certificate", "version"]);
+		expect(Object.keys(status).sort()).toEqual(["allowProduction", "certificate", "perfil", "version"]);
+		expect(status.perfil).toBe("admin");
 	});
 });
 
@@ -415,5 +416,119 @@ describe("auditoria", () => {
 		expect(entries.map((e) => e.action)).toEqual(["autoteste", "assinar", "certificado.instalar"]);
 		expect(entries[1]?.actor).toBe("chave:chv_teste");
 		expect(JSON.stringify(entries)).not.toContain("<infNFe");
+	});
+});
+
+describe("perfil contador e auditoria contábil", () => {
+	const SENHA_CONTADOR = "contador-leitura-segura-1234";
+	const comContador = (init: RequestInit = {}) => ({
+		...init,
+		headers: {
+			authorization: `Bearer ${SENHA_CONTADOR}`,
+			...(init.body && !(init.body instanceof FormData) ? { "content-type": "application/json" } : {}),
+			...(init.headers as Record<string, string> | undefined),
+		},
+	});
+
+	it("permite leitura e exportação para o Contador e bloqueia rotas administrativas de escrita", async () => {
+		expect((await admin("/admin/contador")).status).toBe(200);
+		expect(await (await admin("/admin/contador")).json()).toEqual({
+			configurado: false,
+			origem: null,
+			atualizadaEm: null,
+		});
+
+		const fraca = await admin("/admin/contador", { method: "PUT", body: JSON.stringify({ senha: "curta" }) });
+		expect(fraca.status).toBe(400);
+
+		const igual = await admin("/admin/contador", { method: "PUT", body: JSON.stringify({ senha: env.VAULT_SECRET }) });
+		expect(igual.status).toBe(400);
+
+		const salva = await admin("/admin/contador", { method: "PUT", body: JSON.stringify({ senha: SENHA_CONTADOR }) });
+		expect(salva.status).toBe(200);
+		expect(await salva.json()).toMatchObject({ configurado: true, origem: "painel" });
+
+		const statusRes = await app.request(`${ORIGIN}/admin/status`, comContador(), env);
+		expect(statusRes.status).toBe(200);
+		expect((await statusRes.json()) as Json).toMatchObject({ perfil: "contador" });
+
+		expect((await app.request(`${ORIGIN}/admin/painel/resumo`, comContador(), env)).status).toBe(200);
+		expect(
+			(await app.request(`${ORIGIN}/admin/painel/relatorio?ambiente=homologacao&de=2026-12-01&ate=2026-12-31`, comContador(), env)).status,
+		).toBe(200);
+		expect(
+			(
+				await app.request(
+					`${ORIGIN}/admin/painel/exportacoes`,
+					comContador({ method: "POST", body: JSON.stringify({ ambiente: "homologacao", de: "2026-12-01", ate: "2026-12-31" }) }),
+					env,
+				)
+			).status,
+		).toBe(201);
+
+		for (const [method, rota, body] of [
+			["PUT", "/admin/settings", { allowProduction: true }],
+			["POST", "/admin/chaves", { nome: "Invasao" }],
+			["GET", "/admin/chaves", undefined],
+			["GET", "/admin/audit", undefined],
+			["GET", "/admin/contador", undefined],
+			["PUT", "/admin/contador", { senha: "outra-senha-contador-1234" }],
+		] as const) {
+			const blocked = await app.request(
+				`${ORIGIN}${rota}`,
+				comContador({ method, body: body ? JSON.stringify(body) : undefined }),
+				env,
+			);
+			expect(blocked.status).toBe(403);
+			expect(await erro(blocked)).toBe("acesso_restrito");
+		}
+
+		expect((await admin("/admin/contador", { method: "DELETE" })).status).toBe(200);
+		expect((await app.request(`${ORIGIN}/admin/status`, comContador(), env)).status).toBe(401);
+	});
+
+	it("separa entradas e saídas nos relatórios e detecta quebra de sequência pendente ou inutilizada", async () => {
+		const agora = Date.now();
+		await env.DB.prepare(
+			`INSERT INTO emissions (id, doc_id, kind, environment, serie, number, document_id, status, issued_at, issued_day, value, fiscal, created_at, updated_at)
+			 VALUES
+			 ('nfe_s1', ?, 'nfe', 'homologacao', '1', 1, 'doc1', 'autorizada', '2026-12-02T10:00:00-03:00', '2026-12-02', 500, ?, ?, ?),
+			 ('nfe_e3', ?, 'nfe', 'homologacao', '1', 3, 'doc3', 'autorizada', '2026-12-03T10:00:00-03:00', '2026-12-03', 200, ?, ?, ?)`,
+		)
+			.bind(
+				CNPJ_TESTE,
+				JSON.stringify({ tipoOperacao: "saida", natureza: "Venda", cfops: [{ cfop: "5102", valor: 500 }], valores: { total: 500, icms: 90 } }),
+				agora,
+				agora,
+				CNPJ_TESTE,
+				JSON.stringify({ tipoOperacao: "entrada", natureza: "Devolucao", cfops: [{ cfop: "1202", valor: 200 }], valores: { total: 200, icms: 36 } }),
+				agora + 1,
+				agora + 1,
+			)
+			.run();
+
+		const rel1 = (await (
+			await admin("/admin/painel/relatorio?ambiente=homologacao&de=2026-12-01&ate=2026-12-31")
+		).json()) as Json;
+		expect(rel1.emitidas.autorizadas).toMatchObject({ quantidade: 2, valor: 700 });
+		expect(rel1.emitidas.saidas).toMatchObject({ quantidade: 1, valor: 500 });
+		expect(rel1.emitidas.entradas).toMatchObject({ quantidade: 1, valor: 200 });
+		expect(rel1.auditoriaNumeracao).toEqual([
+			{ modelo: "nfe", serie: "1", numeroInicial: 2, numeroFinal: 2, quantidade: 1, situacao: "pendente" },
+		]);
+
+		await env.DB.prepare(
+			`INSERT INTO inutilizacoes (id, doc_id, kind, environment, serie, first_number, last_number, justification, created_at)
+			 VALUES ('inu_1', ?, 'nfe', 'homologacao', '1', 2, 2, 'Salto de teste inutilizado', ?)`,
+		)
+			.bind(CNPJ_TESTE, agora + 2)
+			.run();
+
+		const rel2 = (await (
+			await admin("/admin/painel/relatorio?ambiente=homologacao&de=2026-12-01&ate=2026-12-31")
+		).json()) as Json;
+		expect(rel2.auditoriaNumeracao).toEqual([
+			{ modelo: "nfe", serie: "1", numeroInicial: 2, numeroFinal: 2, quantidade: 1, situacao: "inutilizada" },
+		]);
 	});
 });

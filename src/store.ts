@@ -134,6 +134,40 @@ export async function setSetting(db: D1Database, key: string, value: string): Pr
 	await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, value).run();
 }
 
+export async function deleteSetting(db: D1Database, key: string): Promise<void> {
+	await db.prepare("DELETE FROM settings WHERE key = ?").bind(key).run();
+}
+
+export interface ContadorConfig {
+	hash: string;
+	atualizadaEm: string;
+}
+
+const CONTADOR_KEY = "contador_senha";
+
+export async function getContadorConfig(db: D1Database): Promise<ContadorConfig | null> {
+	const raw = await getSetting(db, CONTADOR_KEY);
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw) as Partial<ContadorConfig>;
+		return typeof parsed.hash === "string" && typeof parsed.atualizadaEm === "string"
+			? { hash: parsed.hash, atualizadaEm: parsed.atualizadaEm }
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+export async function setContadorSenha(db: D1Database, hash: string, agora = new Date()): Promise<ContadorConfig> {
+	const config: ContadorConfig = { hash, atualizadaEm: agora.toISOString() };
+	await setSetting(db, CONTADOR_KEY, JSON.stringify(config));
+	return config;
+}
+
+export async function deleteContadorSenha(db: D1Database): Promise<void> {
+	await deleteSetting(db, CONTADOR_KEY);
+}
+
 // ---------- Auditoria ----------
 
 export interface AuditEntry {

@@ -264,6 +264,7 @@ summary { cursor: pointer; color: var(--accent-strong); font-weight: 600; }
 .overview { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .overview-side { position: sticky; top: calc(var(--topbar) + 16px); }
 .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.metrics.five { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); }
 .metric { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow); }
 .metric.featured { background: linear-gradient(180deg, var(--accent-soft), var(--surface)); }
 .metric > span { color: var(--muted); font-size: 13px; }

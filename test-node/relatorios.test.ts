@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { EXEMPLO_NFE } from "../src/contrato-exemplos";
-import { VALORES_ZERADOS, resumoFiscal, somarValores } from "../src/fiscal/resumo";
+import { VALORES_ZERADOS, extrairEventoXml, extrairItensNfe, resumoFiscal, somarValores } from "../src/fiscal/resumo";
 import { NfeInput, type PedidoNfe } from "../src/nfe/schema";
 import { montarNfe } from "../src/nfe/xml";
 import { planilhaXlsx } from "../src/planilha";
@@ -45,6 +45,7 @@ describe("resumo fiscal", () => {
 		const montada = montarNfe(pedido, contexto);
 		const r = resumoFiscal(montada.xml);
 		expect(r).not.toBeNull();
+		expect(r?.tipoOperacao).toBe("saida");
 		expect(r?.natureza).toBe(pedido.naturezaOperacao);
 		expect(r?.valores.total).toBe(montada.total);
 		expect(r?.valores.produtos).toBeGreaterThan(0);
@@ -76,11 +77,50 @@ describe("resumo fiscal", () => {
 			`<serv><cServ><cTribNac>010701</cTribNac><xDescServ>Suporte</xDescServ></cServ></serv>` +
 			`<valores><vServPrest><vServ>1500.00</vServ></vServPrest><vDescCondIncond><vDescIncond>10.00</vDescIncond></vDescCondIncond></valores></infDPS></DPS></infNFSe></NFSe>`;
 		expect(resumoFiscal(xml)).toEqual({
+			tipoOperacao: "saida",
 			natureza: "Serviço 010701", cfops: [], valores: { ...VALORES_ZERADOS, total: 1470, servicos: 1500, desconto: 10, iss: 30 },
 			destinatario: { documento: "99888777000166", nome: "Cliente Ltda", uf: null }, emitidaEm: "2026-11-16T12:00:00-03:00",
 		});
 		expect(resumoFiscal("<resNFe><chNFe>1</chNFe></resNFe>")).toBeNull();
 		expect(resumoFiscal("isto não é XML")).toBeNull();
+	});
+
+	it("lê NF-e de entrada, retenções e IBS/CBS da NFS-e, itens e eventos XML", () => {
+		const nfeEntrada =
+			`<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe><ide><tpNF>0</tpNF><natOp>Devolucao de venda</natOp><dhEmi>2026-12-05T10:00:00-03:00</dhEmi></ide>` +
+			`<det nItem="1"><prod><cProd>SKU-1</cProd><xProd>Produto Teste</xProd><NCM>61091000</NCM><CEST>2805900</CEST><CFOP>1202</CFOP><qCom>2.0000</qCom><vUnCom>50.00</vUnCom><vProd>100.00</vProd><vDesc>5.00</vDesc></prod>` +
+			`<imposto><ICMS><ICMS00><CST>00</CST><vBC>95.00</vBC><vICMS>17.10</vICMS></ICMS00></ICMS><PIS><PISAliq><vPIS>0.65</vPIS></PISAliq></PIS><COFINS><COFINSAliq><vCOFINS>3.00</vCOFINS></COFINSAliq></COFINS>` +
+			`<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><gIBSUF><vIBSUF>0.10</vIBSUF></gIBSUF><gIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><gCBS><vCBS>0.90</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det>` +
+			`<total><ICMSTot><vProd>100.00</vProd><vDesc>5.00</vDesc><vICMS>17.10</vICMS><vPIS>0.65</vPIS><vCOFINS>3.00</vCOFINS><vNF>95.00</vNF></ICMSTot></total></infNFe></NFe>`;
+		const rEntrada = resumoFiscal(nfeEntrada);
+		expect(rEntrada?.tipoOperacao).toBe("entrada");
+		expect(extrairItensNfe(nfeEntrada)).toEqual([
+			{
+				nItem: 1, codigo: "SKU-1", descricao: "Produto Teste", ncm: "61091000", cest: "2805900", cfop: "1202",
+				cstCsosn: "00", cClassTrib: "000001", quantidade: 2, valorUnitario: 50, valorTotal: 100, desconto: 5,
+				bcIcms: 95, icms: 17.1, icmsSt: 0, ipi: 0, pis: 0.65, cofins: 3, difal: 0, ibs: 0.1, cbs: 0.9, is: 0,
+			},
+		]);
+
+		const nfseRetencoes =
+			`<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS2"><valores><vBC>2000.00</vBC><vISSQN>100.00</vISSQN><vLiq>1777.00</vLiq></valores>` +
+			`<IBSCBS><valores><vIBS>2.00</vIBS><vCBS>18.00</vCBS></valores></IBSCBS>` +
+			`<DPS><infDPS Id="DPS2"><dhEmi>2026-12-05T14:00:00-03:00</dhEmi><serv><cServ><cTribNac>010701</cTribNac></cServ></serv>` +
+			`<valores><vServPrest><vServ>2000.00</vServ></vServPrest><trib><tribMun><tpRetISSQN>2</tpRetISSQN></tribMun>` +
+			`<tribFed><piscofins><vPis>13.00</vPis><vCofins>60.00</vCofins></piscofins><vRetCP>220.00</vRetCP><vRetIRRF>30.00</vRetIRRF><vRetCSLL>20.00</vRetCSLL></tribFed></trib></valores></infDPS></DPS></infNFSe></NFSe>`;
+		const rNfse = resumoFiscal(nfseRetencoes);
+		expect(rNfse?.valores).toMatchObject({
+			servicos: 2000, iss: 100, issRetido: 100, pis: 13, cofins: 60, inss: 220, irrf: 30, csll: 20, ibs: 2, cbs: 18, total: 1777,
+		});
+
+		const cce =
+			`<procEventoNFe><evento><infEvento><tpEvento>110110</tpEvento><nSeqEvento>2</nSeqEvento><dhEvento>2026-12-05T15:00:00-03:00</dhEvento>` +
+			`<detEvento><descEvento>Carta de Correcao</descEvento><xCorrecao>Corrigido peso bruto</xCorrecao></detEvento></infEvento></evento>` +
+			`<retEvento><infEvento><nProt>129261005762348</nProt></infEvento></retEvento></procEventoNFe>`;
+		expect(extrairEventoXml(cce)).toEqual({
+			tpEvento: "110110", sequencia: 2, descricao: "Carta de Correcao", dataHora: "2026-12-05T15:00:00-03:00",
+			protocolo: "129261005762348", detalhe: "Corrigido peso bruto",
+		});
 	});
 
 	it("soma os valores campo a campo, em centavos", () => {

@@ -9,6 +9,7 @@ export const SETUP_JS = String.raw`(function () {
 	var atualizacao = null;
 	var distribuicoes = [];
 	var $ = function (id) { return document.getElementById(id); };
+	var ehContador = function () { return Boolean(state && state.perfil === "contador"); };
 
 	// ---------- Utilidades ----------
 
@@ -253,13 +254,13 @@ export const SETUP_JS = String.raw`(function () {
 			lista.appendChild(li);
 		};
 		var cert = r.certificado;
-		if (!cert) item("danger", "Sem certificado digital", "O cofre não emite nem consulta nada sem ele.", "#configuracao", "Instalar");
+		if (!cert) item("danger", "Sem certificado digital", "O cofre não emite nem consulta nada sem ele.", ehContador() ? null : "#configuracao", "Instalar");
 		else {
 			var faltam = Math.floor((new Date(cert.notAfter) - Date.now()) / 86400000);
-			if (faltam < 0) item("danger", "Certificado vencido", "Venceu em " + dia(cert.notAfter) + ".", "#configuracao", "Trocar");
-			else if (faltam < 30) item("warning", "Certificado vence em " + plural(faltam, "dia", "dias"), "Instale o novo antes de " + dia(cert.notAfter) + ".", "#configuracao", "Trocar");
+			if (faltam < 0) item("danger", "Certificado vencido", "Venceu em " + dia(cert.notAfter) + ".", ehContador() ? null : "#configuracao", "Trocar");
+			else if (faltam < 30) item("warning", "Certificado vence em " + plural(faltam, "dia", "dias"), "Instale o novo antes de " + dia(cert.notAfter) + ".", ehContador() ? null : "#configuracao", "Trocar");
 		}
-		if (!r.producaoLiberada) item("info", "Produção bloqueada", "O cofre só emite documentos de homologação.", "#configuracao", "Liberar");
+		if (!r.producaoLiberada) item("info", "Produção bloqueada", "O cofre só emite documentos de homologação.", ehContador() ? null : "#configuracao", "Liberar");
 		if (r.contingenciaPendente > 0) item("warning", plural(r.contingenciaPendente, "NFC-e em contingência", "NFC-e em contingência"), "Aguardando a transmissão à SEFAZ; o cofre tenta sozinho a cada 5 minutos.");
 		if (r.emitidas.pendentes.quantidade > 0) item("warning", plural(r.emitidas.pendentes.quantidade, "nota sem resposta conclusiva", "notas sem resposta conclusiva"), "No período escolhido.", "#emitidas", "Ver notas");
 		r.distribuicoes.forEach(function (d) {
@@ -268,8 +269,8 @@ export const SETUP_JS = String.raw`(function () {
 			if (d.documentosARecuperar > 0) item("info", plural(d.documentosARecuperar, "documento a recuperar", "documentos a recuperar"), "Outro sistema consultou este CNPJ na frente; o cofre busca um a um o que ficou para trás.", "#recebidas", "Ver");
 		});
 		if (r.recebidas.semXml > 0) item("info", plural(r.recebidas.semXml, "nota recebida só com o resumo", "notas recebidas só com o resumo"), "O XML completo chega depois da manifestação.", "#recebidas", "Ver notas");
-		if (atualizacao && atualizacao.haAtualizacao) item("info", "Versão " + atualizacao.publicada + " disponível", "Este cofre está na " + atualizacao.instalada + ".", "#atualizacao", "Atualizar");
-		if (atualizacao && atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) item("warning", "Falta um passo da instalação", "Configure a atualização por um clique.", "#atualizacao", "Configurar");
+		if (!ehContador() && atualizacao && atualizacao.haAtualizacao) item("info", "Versão " + atualizacao.publicada + " disponível", "Este cofre está na " + atualizacao.instalada + ".", "#atualizacao", "Atualizar");
+		if (!ehContador() && atualizacao && atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) item("warning", "Falta um passo da instalação", "Configure a atualização por um clique.", "#atualizacao", "Configurar");
 		if (r.resumosPendentes > 0) item("neutral", "Organizando o histórico", plural(r.resumosPendentes, "nota antiga ainda aparece", "notas antigas ainda aparecem") + " sem o destinatário na listagem.");
 		$("vg-atencao-vazio").hidden = lista.children.length > 0;
 	}
@@ -487,7 +488,7 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		aviso(corpo, "drawer-message");
 		if (feito) message("drawer-message", feito, "ok");
-		if (n.modelo === "nfe" && n.situacao === "autorizada" && n.chaveAcesso && (n.cartasCorrecao || 0) < 20) {
+		if (!ehContador() && n.modelo === "nfe" && n.situacao === "autorizada" && n.chaveAcesso && (n.cartasCorrecao || 0) < 20) {
 			corpo.appendChild(el("h3", { text: "Carta de correção (CC-e)" }));
 			var corrigir = el("button", { type: "button", class: "secondary small-button", text: "Registrar CC-e" });
 			corrigir.addEventListener("click", function () {
@@ -500,7 +501,7 @@ export const SETUP_JS = String.raw`(function () {
 			});
 			corpo.appendChild(corrigir);
 		}
-		if (n.situacao === "autorizada" && n.chaveAcesso) {
+		if (!ehContador() && n.situacao === "autorizada" && n.chaveAcesso) {
 			corpo.appendChild(el("h3", { text: "Cancelamento" }));
 			var cancelar = el("button", { type: "button", class: "danger small-button", text: "Cancelar nota" });
 			cancelar.addEventListener("click", function () {
@@ -574,7 +575,7 @@ export const SETUP_JS = String.raw`(function () {
 				]),
 				el("span", { class: "acts" }, [
 					selo(d.bloqueada ? "Bloqueada" : (d.consultaAutomatica ? "Automática" : "Manual"), d.bloqueada ? "danger" : (d.consultaAutomatica ? "success" : "neutral")),
-					consultar
+					ehContador() ? null : consultar
 				])
 			]));
 		});
@@ -717,7 +718,7 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		aviso(corpo, "drawer-message");
 		if (feito) message("drawer-message", feito, "ok");
-		if (n.papel === "destinatario") {
+		if (!ehContador() && n.papel === "destinatario") {
 			corpo.appendChild(el("h3", { text: "Manifestação do destinatário" }));
 			var manifestar = el("button", { type: "button", class: "secondary small-button", text: "Manifestar" });
 			manifestar.addEventListener("click", function () {
@@ -735,7 +736,9 @@ export const SETUP_JS = String.raw`(function () {
 	var TOTAIS = [
 		["produtos", "Produtos"], ["servicos", "Serviços"], ["desconto", "Descontos"], ["frete", "Frete"],
 		["icms", "ICMS"], ["icmsSt", "ICMS ST"], ["fcp", "FCP"], ["ipi", "IPI"], ["pis", "PIS"], ["cofins", "COFINS"],
-		["ii", "Imposto de importação"], ["iss", "ISS"], ["ibs", "IBS"], ["cbs", "CBS"], ["is", "Imposto Seletivo"]
+		["ii", "Imposto de importação"], ["iss", "ISS"], ["issRetido", "ISS retido"],
+		["irrf", "IRRF"], ["csll", "CSLL"], ["inss", "INSS / CP"],
+		["ibs", "IBS"], ["cbs", "CBS"], ["is", "Imposto Seletivo"]
 	];
 	var relendo = null;
 
@@ -783,7 +786,10 @@ export const SETUP_JS = String.raw`(function () {
 		var kpis = $("rl-kpis");
 		clear(kpis);
 		var im = e.autorizadas.impostos;
-		kpis.appendChild(indicador("Valor autorizado", dinheiro(e.autorizadas.valor), plural(e.autorizadas.quantidade, "nota emitida", "notas emitidas"), true));
+		var saidas = e.saidas || e.autorizadas;
+		var entradas = e.entradas || { quantidade: 0, valor: 0 };
+		kpis.appendChild(indicador("Saídas autorizadas", dinheiro(saidas.valor), plural(saidas.quantidade, "nota emitida", "notas emitidas"), true));
+		kpis.appendChild(indicador("Entradas próprias", dinheiro(entradas.valor), plural(entradas.quantidade, "nota emitida", "notas emitidas")));
 		kpis.appendChild(indicador("ICMS e ICMS ST", dinheiro(im.icms + im.icmsSt), "Notas emitidas autorizadas"));
 		kpis.appendChild(indicador("IBS, CBS e Imposto Seletivo", dinheiro(im.ibs + im.cbs + im.is), "Notas emitidas autorizadas"));
 		kpis.appendChild(indicador("Recebidas", dinheiro(rc.autorizadas.valor), plural(rc.autorizadas.quantidade, "nota", "notas") + ", " + rc.autorizadas.comXml + " com o XML completo"));
@@ -799,6 +805,23 @@ export const SETUP_JS = String.raw`(function () {
 		var pessoa = function (x) { return [(x.nome || "Não identificado") + (x.documento ? " · " + documento(x.documento) : ""), [String(x.quantidade)], [dinheiro(x.valor)]]; };
 		tabela("rl-destinatarios", e.porDestinatario.map(pessoa), 3);
 		tabela("rl-emitentes", rc.porEmitente.map(pessoa), 3);
+
+		var tabNum = $("rl-numeracao");
+		clear(tabNum);
+		var lacunas = r.auditoriaNumeracao || [];
+		if (lacunas.length === 0) {
+			tabNum.appendChild(el("tr", {}, [el("td", { class: "vazio", colspan: "4", text: "Nenhuma quebra de sequência detectada no período." })]));
+		} else {
+			lacunas.forEach(function (l) {
+				var faixa = l.numeroInicial === l.numeroFinal ? String(l.numeroInicial) : l.numeroInicial + " a " + l.numeroFinal;
+				tabNum.appendChild(el("tr", {}, [
+					el("td", { text: (MODELOS[l.modelo] || l.modelo) + " · série " + l.serie }),
+					el("td", { class: "mono", text: faixa }),
+					el("td", { class: "num", text: String(l.quantidade) }),
+					el("td", {}, [selo(l.situacao === "inutilizada" ? "Inutilizada" : "Pendente", l.situacao === "inutilizada" ? "success" : "warning")])
+				]));
+			});
+		}
 	}
 
 	var exportando = null;
@@ -872,14 +895,21 @@ export const SETUP_JS = String.raw`(function () {
 	// Cabeçalho: ambiente e validade do certificado, sempre à vista.
 	function renderTopo() {
 		var cert = state.certificate;
+		var contador = ehContador();
 		$("brand-holder").textContent = cert ? cert.commonName : "Sem certificado";
 		$("version").textContent = "v" + state.version;
+		$("top-role").hidden = !contador;
 		$("top-env").textContent = state.allowProduction ? "Produção liberada" : "Somente homologação";
 		$("top-env").setAttribute("data-tone", state.allowProduction ? "info" : "neutral");
 		var faltam = cert ? Math.floor((new Date(cert.notAfter) - Date.now()) / 86400000) : null;
 		$("top-cert").textContent = !cert ? "Sem certificado" : (faltam < 0 ? "Certificado vencido" : (faltam < 30 ? "Certificado vence em " + plural(faltam, "dia", "dias") : "Certificado válido até " + dia(cert.notAfter)));
 		$("top-cert").setAttribute("data-tone", !cert || faltam < 0 ? "danger" : (faltam < 30 ? "warning" : "success"));
-		$("nav-update").hidden = !(atualizacao && (atualizacao.haAtualizacao || (atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) || paginaVelha()));
+		$("nav-group-cofre").hidden = contador;
+		["configuracao", "chaves", "atualizacao", "atividade"].forEach(function (sec) {
+			var link = document.querySelector('[data-nav="' + sec + '"]');
+			if (link) link.hidden = contador;
+		});
+		$("nav-update").hidden = contador || !(atualizacao && (atualizacao.haAtualizacao || (atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) || paginaVelha()));
 	}
 
 	async function renderSeries() {
@@ -905,12 +935,28 @@ export const SETUP_JS = String.raw`(function () {
 		$("logo-remove").hidden = !logoUrl;
 	}
 
+	async function renderContador() {
+		var data = await api("GET", "/admin/contador");
+		if (!data.configurado) {
+			$("contador-status").textContent = "Nenhuma senha de Contador configurada.";
+			$("contador-status").className = "muted";
+		} else if (data.origem === "env") {
+			$("contador-status").textContent = "Acesso ativo via variável de ambiente ACCOUNTANT_SECRET.";
+			$("contador-status").className = "tone-ok";
+		} else {
+			$("contador-status").textContent = "Acesso ativo" + (data.atualizadaEm ? " · definido em " + date(data.atualizadaEm) : "") + ".";
+			$("contador-status").className = "tone-ok";
+		}
+		$("contador-remover").hidden = data.origem !== "painel";
+	}
+
 	async function renderConfiguracao() {
 		renderCertificate();
 		renderEnvironment();
 		await renderSeries();
 		await renderLogo();
 		await renderDistribuicao();
+		await renderContador();
 		// O formulário abre no ambiente que já está configurado.
 		var ha = function (ambiente) { return distribuicoes.some(function (d) { return d.ambiente === ambiente; }); };
 		if (!ha($("dfe-ambiente").value) && distribuicoes[0]) {
@@ -1118,6 +1164,10 @@ export const SETUP_JS = String.raw`(function () {
 	async function mostrar() {
 		if (!secret) return;
 		var nome = telaAtual();
+		if (ehContador() && ["configuracao", "chaves", "atualizacao", "atividade"].indexOf(nome) >= 0) {
+			location.hash = "#visao-geral";
+			nome = "visao-geral";
+		}
 		document.querySelectorAll(".view").forEach(function (v) { v.hidden = v.getAttribute("data-view") !== nome; });
 		document.querySelectorAll(".nav-item").forEach(function (a) {
 			if (a.getAttribute("data-nav") === nome) a.setAttribute("aria-current", "page");
@@ -1398,6 +1448,41 @@ export const SETUP_JS = String.raw`(function () {
 
 	$("dfe-sync").addEventListener("click", function (ev) {
 		sincronizar($("dfe-ambiente").value, ev.currentTarget, "dfe-config-message");
+	});
+
+	$("contador-gerar").addEventListener("click", function () {
+		var alfa = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+		var bytes = new Uint8Array(24);
+		crypto.getRandomValues(bytes);
+		var s = "cnt_";
+		for (var i = 0; i < bytes.length; i++) s += alfa[bytes[i] % alfa.length];
+		$("contador-senha").value = s;
+		$("contador-senha").focus();
+	});
+
+	$("contador-form").addEventListener("submit", async function (ev) {
+		ev.preventDefault();
+		var senha = $("contador-senha").value.trim();
+		if (senha.length < 16) return message("contador-message", "A senha do Contador precisa ter no mínimo 16 caracteres.", "error");
+		try {
+			await busy(ev.submitter, function () { return api("PUT", "/admin/contador", { senha: senha }); });
+			message("contador-message", "Senha do Contador salva. Guarde-a e compartilhe apenas com a contabilidade.", "ok");
+			await renderContador();
+		} catch (err) {
+			message("contador-message", err.message, "error");
+		}
+	});
+
+	$("contador-remover").addEventListener("click", async function (ev) {
+		if (!confirm("Remover a senha do Contador? O acesso atual pelo painel deixa de funcionar.")) return;
+		try {
+			await busy(ev.currentTarget, function () { return api("DELETE", "/admin/contador"); });
+			$("contador-senha").value = "";
+			message("contador-message", "Acesso do Contador removido.", "warn");
+			await renderContador();
+		} catch (err) {
+			message("contador-message", err.message, "error");
+		}
 	});
 
 	// ---------- Chaves e atualização ----------

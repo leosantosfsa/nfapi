@@ -100,7 +100,7 @@ export const SETUP_HTML = `<!doctype html>
 						</button>
 					</div>
 					<p id="caps-warning" class="hint tone-warn" hidden>Caps Lock está ativado.</p>
-					<p class="hint">É o <code>VAULT_SECRET</code> definido na instalação.</p>
+					<p class="hint">Aceita o <code>VAULT_SECRET</code> (administrador) ou a senha do Contador (somente leitura).</p>
 				</div>
 				<button type="submit" class="primary wide">Entrar no painel</button>
 			</form>
@@ -125,7 +125,7 @@ export const SETUP_HTML = `<!doctype html>
 		<a class="nav-item" href="#emitidas" data-nav="emitidas">${ICONES.emitidas}<span>Emitidas</span></a>
 		<a class="nav-item" href="#recebidas" data-nav="recebidas">${ICONES.recebidas}<span>Recebidas</span></a>
 		<a class="nav-item" href="#relatorios" data-nav="relatorios">${ICONES.relatorios}<span>Relatórios e exportação</span></a>
-		<p class="nav-group">Cofre</p>
+		<p class="nav-group" id="nav-group-cofre">Cofre</p>
 		<a class="nav-item" href="#configuracao" data-nav="configuracao">${ICONES.configuracao}<span>Configuração</span></a>
 		<a class="nav-item" href="#chaves" data-nav="chaves">${ICONES.chaves}<span>Chaves de API</span></a>
 		<a class="nav-item" href="#atualizacao" data-nav="atualizacao">${ICONES.atualizacao}<span>Atualização</span><span id="nav-update" class="dot" hidden></span></a>
@@ -141,6 +141,7 @@ export const SETUP_HTML = `<!doctype html>
 			<button type="button" id="menu" class="icon-button" aria-label="Abrir o menu">${ICONES.menu}</button>
 			<span id="crumb" class="crumb"></span>
 			<span class="topbar-space"></span>
+			<span id="top-role" class="badge" data-tone="info" hidden>Contador (somente leitura)</span>
 			<span id="top-env" class="badge"></span>
 			<span id="top-cert" class="badge"></span>
 		</header>
@@ -345,7 +346,7 @@ export const SETUP_HTML = `<!doctype html>
 					</div>
 				</section>
 
-				<div id="rl-kpis" class="metrics"></div>
+				<div id="rl-kpis" class="metrics five"></div>
 				<div class="settings">
 					<section class="card flush">
 						<div class="card-head pad"><h2>Impostos e totais</h2><span class="muted small">Notas autorizadas</span></div>
@@ -355,7 +356,7 @@ export const SETUP_HTML = `<!doctype html>
 								<tbody id="rl-impostos"></tbody>
 							</table>
 						</div>
-						<p class="hint pad">Das notas recebidas, entram só as que já têm o XML completo. IBS e CBS da NFS-e ainda não são lidos.</p>
+						<p class="hint pad">Das notas recebidas, entram só as que já têm o XML completo. Na NFS-e, os valores de ISS retido, IRRF, CSLL, INSS/CP, PIS/COFINS e IBS/CBS vêm da DPS/XML.</p>
 					</section>
 					<section class="card flush">
 						<div class="card-head pad"><h2>Por situação</h2><span class="muted small">Notas emitidas</span></div>
@@ -399,6 +400,15 @@ export const SETUP_HTML = `<!doctype html>
 							<table class="data">
 								<thead><tr><th>Emitente</th><th class="num">Notas</th><th class="num">Valor</th></tr></thead>
 								<tbody id="rl-emitentes"></tbody>
+							</table>
+						</div>
+					</section>
+					<section class="card flush wide">
+						<div class="card-head pad"><h2>Auditoria de numeração (Quebra de sequência)</h2><span class="muted small">NF-e e NFC-e no período</span></div>
+						<div class="table-wrap">
+							<table class="data">
+								<thead><tr><th>Documento / Série</th><th>Faixa faltante</th><th class="num">Quantidade</th><th>Situação</th></tr></thead>
+								<tbody id="rl-numeracao"></tbody>
 							</table>
 						</div>
 					</section>
@@ -501,6 +511,24 @@ export const SETUP_HTML = `<!doctype html>
 						</form>
 						<p id="dfe-config-message" role="status"></p>
 						<p class="hint">Se outro sistema também consultar as notas recebidas deste CNPJ (o do contador, um ERP antigo), o Ambiente Nacional pode bloquear as consultas por uma hora a cada desencontro. O cofre não perde documentos por isso: busca um a um os que ficarem para trás. Se o outro sistema já registra a ciência das notas, deixe a ciência automática desligada.</p>
+					</section>
+
+					<section class="card wide">
+						<h2>Acesso do Contador (somente leitura)</h2>
+						<p>Permite que o escritório contábil entre neste painel para consultar notas, acompanhar relatórios e exportar os XMLs e a planilha, sem alterar configurações nem emitir ou cancelar notas.</p>
+						<p id="contador-status"></p>
+						<form id="contador-form">
+							<div class="field">
+								<label for="contador-senha">Senha do Contador (mínimo 16 caracteres)</label>
+								<input id="contador-senha" type="text" autocomplete="off" minlength="16" placeholder="Defina ou gere uma senha forte para o contador" required>
+							</div>
+							<div class="row">
+								<button type="submit" class="primary">Salvar senha do Contador</button>
+								<button type="button" id="contador-gerar" class="secondary">Gerar senha aleatória</button>
+								<button type="button" id="contador-remover" class="danger" hidden>Remover acesso</button>
+							</div>
+						</form>
+						<p id="contador-message" role="status"></p>
 					</section>
 				</div>
 			</section>

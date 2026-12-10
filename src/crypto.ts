@@ -69,6 +69,25 @@ export async function isAdminSecret(provided: string, secret: string): Promise<b
 	return diff === 0;
 }
 
+const hex = (bytes: ArrayBuffer) =>
+	[...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Hash SHA-256 da senha do perfil somente-leitura do Contador. */
+export async function hashContadorSecret(secret: string): Promise<string> {
+	return hex(await crypto.subtle.digest("SHA-256", encoder.encode(`nfapi-contador:${secret}`)));
+}
+
+/** Verifica em tempo constante se a senha corresponde ao hash salvo do Contador. */
+export async function verifyContadorSecret(provided: string, expectedHashHex: string): Promise<boolean> {
+	if (!/^[0-9a-f]{64}$/i.test(expectedHashHex)) return false;
+	const actualHex = await hashContadorSecret(provided);
+	let diff = 0;
+	for (let i = 0; i < actualHex.length; i++) {
+		diff |= actualHex.charCodeAt(i) ^ expectedHashHex.toLowerCase().charCodeAt(i);
+	}
+	return diff === 0;
+}
+
 export function toBase64(bytes: Uint8Array): string {
 	let s = "";
 	const chunk = 0x8000;

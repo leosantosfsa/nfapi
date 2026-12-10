@@ -15,7 +15,7 @@ import { registrarApiPainel } from "./api-painel";
 import { registrarApiRecebidas } from "./api-recebidas";
 import { registrarApiRelatorios } from "./api-relatorios";
 import { registrarAtualizacao } from "./atualizacao";
-import { isAdminSecret, secretIsStrong } from "./crypto";
+import { hashContadorSecret, isAdminSecret, secretIsStrong, verifyContadorSecret } from "./crypto";
 import { PfxError, parsePfx } from "./pfx";
 import { VAULT_VERSION } from "./protocol";
 import { runSelfTest } from "./selftest";
@@ -27,11 +27,39 @@ export interface AppEnv {
 	DB: D1Database;
 	DOCS: R2Bucket;
 	VAULT_SECRET: string;
+	ACCOUNTANT_SECRET?: string;
 	SELF_HOSTED?: boolean;
 	UPDATE_REPO?: string;
 	UPDATE_REF?: string;
 	/** Identificação da versão publicada no Cloudflare: muda a cada build, mesmo sem mudar a versão do cofre. */
 	CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string };
+}
+
+const ROTAS_CONTADOR_GET = new Set([
+	"/admin/status",
+	"/admin/atualizacao",
+	"/admin/painel/resumo",
+	"/admin/painel/emitidas",
+	"/admin/painel/recebidas",
+	"/admin/painel/relatorio",
+	"/admin/notas",
+	"/admin/notas/arquivo",
+	"/admin/notas/pdf",
+	"/admin/recebidas",
+	"/admin/recebidas/arquivo",
+	"/admin/distribuicao",
+]);
+
+function ehRotaDoContador(method: string, pathname: string): boolean {
+	if (method === "GET") {
+		if (ROTAS_CONTADOR_GET.has(pathname)) return true;
+		return (
+			pathname.startsWith("/admin/painel/emitidas/") ||
+			pathname.startsWith("/admin/painel/recebidas/") ||
+			pathname.startsWith("/admin/painel/exportacoes/")
+		);
+	}
+	return method === "POST" && pathname === "/admin/painel/exportacoes";
 }
 
 export type Ctx = { Bindings: AppEnv; Variables: { actor: string } };
@@ -117,11 +145,30 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 	app.use("/admin/*", async (c, next) => {
 		const header = c.req.header("authorization") ?? "";
 		const provided = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-		if (!provided || !(await isAdminSecret(provided, c.env.VAULT_SECRET))) {
+		if (!provided) {
 			return fail(c, 401, "nao_autenticado", "Segredo do cofre incorreto.");
 		}
-		c.set("actor", "admin");
-		await next();
+		if (await isAdminSecret(provided, c.env.VAULT_SECRET)) {
+			c.set("actor", "admin");
+			await next();
+			return;
+		}
+		const contadorDb = await store.getContadorConfig(c.env.DB);
+		const envContador = c.env.ACCOUNTANT_SECRET?.trim();
+		const bateDb = contadorDb ? await verifyContadorSecret(provided, contadorDb.hash) : false;
+		const bateEnv = envContador && envContador.length >= 16 ? await isAdminSecret(provided, envContador) : false;
+		if (bateDb || bateEnv) {
+			if (!ehRotaDoContador(c.req.method, c.req.path)) {
+				return c.json(
+					{ error: { code: "acesso_restrito", message: "O perfil Contador tem acesso somente leitura e exportação." } },
+					403,
+				);
+			}
+			c.set("actor", "contador");
+			await next();
+			return;
+		}
+		return fail(c, 401, "nao_autenticado", "Segredo do cofre incorreto.");
 	});
 
 	app.get("/admin/status", async (c) => {
@@ -129,7 +176,39 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 			store.getCertificateInfo(c.env.DB),
 			store.getAllowProduction(c.env.DB),
 		]);
-		return c.json({ version: VAULT_VERSION, certificate, allowProduction });
+		const perfil = c.get("actor") === "contador" ? "contador" : "admin";
+		return c.json({ version: VAULT_VERSION, certificate, allowProduction, perfil });
+	});
+
+	app.get("/admin/contador", async (c) => {
+		const dbCfg = await store.getContadorConfig(c.env.DB);
+		const envSecret = c.env.ACCOUNTANT_SECRET?.trim();
+		const origem = dbCfg ? "painel" : envSecret && envSecret.length >= 16 ? "env" : null;
+		return c.json({
+			configurado: origem !== null,
+			origem,
+			atualizadaEm: dbCfg?.atualizadaEm ?? null,
+		});
+	});
+
+	app.put("/admin/contador", async (c) => {
+		const input = parseJson<{ senha?: unknown }>(await c.req.arrayBuffer());
+		const senha = typeof input?.senha === "string" ? input.senha.trim() : "";
+		if (senha.length < 16) {
+			return fail(c, 400, "senha_fraca", "A senha do Contador deve ter no mínimo 16 caracteres.");
+		}
+		if (await isAdminSecret(senha, c.env.VAULT_SECRET)) {
+			return fail(c, 400, "senha_igual_admin", "A senha do Contador deve ser diferente do VAULT_SECRET.");
+		}
+		const saved = await store.setContadorSenha(c.env.DB, await hashContadorSecret(senha));
+		await store.audit(c.env.DB, { action: "contador.definir", actor: "admin", outcome: "ok" });
+		return c.json({ configurado: true, origem: "painel", atualizadaEm: saved.atualizadaEm });
+	});
+
+	app.delete("/admin/contador", async (c) => {
+		await store.deleteContadorSenha(c.env.DB);
+		await store.audit(c.env.DB, { action: "contador.remover", actor: "admin", outcome: "ok" });
+		return c.json({ ok: true });
 	});
 
 	app.post("/admin/certificate", async (c) => {

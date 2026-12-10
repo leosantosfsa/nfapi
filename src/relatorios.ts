@@ -185,9 +185,94 @@ function somarCfops(grupos: Grupos<{ cfop: string }>, fiscal: Partial<ResumoFisc
 
 const MAIORES = 50;
 
+export interface LacunaNumeracao {
+	modelo: "nfe" | "nfce";
+	serie: string;
+	numeroInicial: number;
+	numeroFinal: number;
+	quantidade: number;
+	situacao: "inutilizada" | "pendente";
+}
+
+function faixaCoberta(ini: number, fim: number, faixas: { first_number: number; last_number: number }[]): boolean {
+	let cursor = ini;
+	for (const f of faixas) {
+		if (f.last_number < cursor) continue;
+		if (f.first_number > cursor) return false;
+		cursor = Math.max(cursor, f.last_number + 1);
+		if (cursor > fim) return true;
+	}
+	return cursor > fim;
+}
+
+/** Detecta saltos de numeração em NF-e e NFC-e emitidas no período, conferindo com inutilizações registradas. */
+export async function auditarNumeracao(db: D1Database, p: Periodo): Promise<LacunaNumeracao[]> {
+	const SITUACOES_NUMERADAS = "('autorizada', 'cancelada', 'denegada', 'contingencia')";
+	const rows = await db
+		.prepare(
+			`SELECT kind, serie, number FROM emissions
+			 WHERE kind IN ('nfe', 'nfce') AND environment = ? AND status IN ${SITUACOES_NUMERADAS}
+			   AND issued_day >= ? AND issued_day <= ?
+			 ORDER BY kind, serie, number`,
+		)
+		.bind(p.environment, p.de, p.ate)
+		.all<{ kind: "nfe" | "nfce"; serie: string; number: number }>();
+
+	const grupos = new Map<string, { modelo: "nfe" | "nfce"; serie: string; numeros: number[] }>();
+	for (const r of rows.results) {
+		const chave = `${r.kind}:${r.serie}`;
+		const g = grupos.get(chave) ?? { modelo: r.kind, serie: r.serie, numeros: [] };
+		g.numeros.push(r.number);
+		grupos.set(chave, g);
+	}
+
+	const lacunas: LacunaNumeracao[] = [];
+	for (const g of grupos.values()) {
+		const anteriorRow = await db
+			.prepare(
+				`SELECT MAX(number) AS ant FROM emissions
+				 WHERE kind = ? AND environment = ? AND serie = ? AND status IN ${SITUACOES_NUMERADAS} AND issued_day < ?`,
+			)
+			.bind(g.modelo, p.environment, g.serie, p.de)
+			.first<{ ant: number | null }>();
+		const inutRows = await db
+			.prepare(
+				`SELECT first_number, last_number FROM inutilizacoes
+				 WHERE kind = ? AND environment = ? AND serie = ?
+				 ORDER BY first_number, last_number`,
+			)
+			.bind(g.modelo, p.environment, g.serie)
+			.all<{ first_number: number; last_number: number }>();
+
+		const primeiroNum = g.numeros[0];
+		if (primeiroNum === undefined) continue;
+		let esperado = anteriorRow?.ant !== null && anteriorRow?.ant !== undefined ? anteriorRow.ant + 1 : primeiroNum;
+		for (const num of g.numeros) {
+			if (num > esperado) {
+				const numeroInicial = esperado;
+				const numeroFinal = num - 1;
+				lacunas.push({
+					modelo: g.modelo,
+					serie: g.serie,
+					numeroInicial,
+					numeroFinal,
+					quantidade: numeroFinal - numeroInicial + 1,
+					situacao: faixaCoberta(numeroInicial, numeroFinal, inutRows.results) ? "inutilizada" : "pendente",
+				});
+			}
+			if (num >= esperado) esperado = num + 1;
+		}
+	}
+	return lacunas;
+}
+
 export async function relatorio(env: AppEnv, p: Periodo) {
 	const pendentes = await completarFiscal(env, p);
-	const [emitidas, recebidas] = await Promise.all([emitidasDoPeriodo(env.DB, p), recebidasDoPeriodo(env.DB, p)]);
+	const [emitidas, recebidas, auditoriaNumeracao] = await Promise.all([
+		emitidasDoPeriodo(env.DB, p),
+		recebidasDoPeriodo(env.DB, p),
+		auditarNumeracao(env.DB, p),
+	]);
 
 	const porSituacao = new Grupos<{ modelo: Kind; situacao: EmissionStatus }>();
 	const porDia = new Grupos<{ dia: string }>();
@@ -195,16 +280,31 @@ export async function relatorio(env: AppEnv, p: Periodo) {
 	const porNatureza = new Grupos<{ natureza: string }>();
 	const porDestinatario = new Grupos<{ documento: string | null; nome: string | null }>();
 	let impostos: ValoresFiscais = { ...VALORES_ZERADOS };
+	let impostosSaidas: ValoresFiscais = { ...VALORES_ZERADOS };
+	let impostosEntradas: ValoresFiscais = { ...VALORES_ZERADOS };
 	let autorizadas = 0;
 	let valorAutorizado = 0;
+	let qtdSaidas = 0;
+	let valorSaidas = 0;
+	let qtdEntradas = 0;
+	let valorEntradas = 0;
 	for (const n of emitidas) {
 		porSituacao.somar(`${n.kind}:${n.status}`, { modelo: n.kind, situacao: n.status }, n.value ?? 0);
 		// Só a nota autorizada entra nos totais fiscais: a cancelada e a recusada não geram imposto.
 		if (n.status !== "autorizada") continue;
 		autorizadas++;
 		valorAutorizado = centavos(valorAutorizado + (n.value ?? 0));
-		porDia.somar(n.issuedDay, { dia: n.issuedDay }, n.value ?? 0);
 		impostos = somarValores(impostos, n.fiscal?.valores);
+		if (n.fiscal?.tipoOperacao === "entrada") {
+			qtdEntradas++;
+			valorEntradas = centavos(valorEntradas + (n.value ?? 0));
+			impostosEntradas = somarValores(impostosEntradas, n.fiscal?.valores);
+		} else {
+			qtdSaidas++;
+			valorSaidas = centavos(valorSaidas + (n.value ?? 0));
+			impostosSaidas = somarValores(impostosSaidas, n.fiscal?.valores);
+		}
+		porDia.somar(n.issuedDay, { dia: n.issuedDay }, n.value ?? 0);
 		somarCfops(porCfop, n.fiscal);
 		porNatureza.somar(n.fiscal?.natureza ?? "Não informada", { natureza: n.fiscal?.natureza ?? "Não informada" }, n.value ?? 0);
 		porDestinatario.somar(n.recipientDoc ?? n.recipientName ?? "", { documento: n.recipientDoc, nome: n.recipientName }, n.value ?? 0);
@@ -239,6 +339,8 @@ export async function relatorio(env: AppEnv, p: Periodo) {
 		emitidas: {
 			porSituacao: porSituacao.lista(),
 			autorizadas: { quantidade: autorizadas, valor: valorAutorizado, impostos },
+			saidas: { quantidade: qtdSaidas, valor: valorSaidas, impostos: impostosSaidas },
+			entradas: { quantidade: qtdEntradas, valor: valorEntradas, impostos: impostosEntradas },
 			porDia: porDia.lista().sort((a, b) => a.dia.localeCompare(b.dia)),
 			porCfop: porCfop.lista(),
 			porNatureza: porNatureza.lista(),
@@ -252,5 +354,6 @@ export async function relatorio(env: AppEnv, p: Periodo) {
 			porCfop: cfopsRecebidos.lista(),
 			porEmitente: porEmitente.lista(MAIORES),
 		},
+		auditoriaNumeracao,
 	};
 }
