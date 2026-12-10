@@ -1,22 +1,39 @@
-# Cofre NFapi
+# Cofre NFapi · InterNF
 
-**Versão atual:** `v0.11.2-1` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
+**Versão atual:** `v0.11.3` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
 
-O **Cofre NFapi** é um emissor próprio de notas fiscais eletrônicas (**NF-e**, **NFC-e** e **NFS-e Padrão Nacional**): guarda o certificado digital A1 cifrado, expõe a API REST (`/v1/...`) para os seus sistemas, monta e assina os XML, transmite por mTLS diretamente ao governo (SEFAZ e SEFIN Nacional) e arquiva os documentos — sem serviços intermediários.
+O **Cofre NFapi (InterNF)** é um emissor próprio de notas fiscais eletrônicas (**NF-e**, **NFC-e** e **NFS-e Padrão Nacional**): guarda o certificado digital A1 cifrado, expõe a API REST (`/v1/...`) para os seus sistemas, monta e assina os XML, transmite por mTLS diretamente ao governo (SEFAZ, Ambiente Nacional e SEFIN Nacional) e arquiva os documentos — sem serviços intermediários.
 
-> **Créditos ao autor original:** este projeto foi originalmente criado pela [**Quevenapp**](https://github.com/Quevenapp/nfapi) ([site oficial de instalação](https://nfapi.queven.app/instalar), licença MIT). Este repositório ([`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi)) mantém a base original (`v0.11.2`) compatível com Cloudflare Workers e adiciona a adaptação completa para **Docker / Portainer + Traefik**, suporte fiscal à **Bahia (NF-e e NFC-e)**, correções da **NFS-e NT 009**, **DANFSe v2.0 em PDF**, **CC-e no painel com DACCE em PDF** e **busca de versão com Changelog**.
+> **Créditos ao autor original:** este projeto foi originalmente criado pela [**Quevenapp**](https://github.com/Quevenapp/nfapi) ([site oficial de instalação](https://nfapi.queven.app/instalar), licença MIT). Este repositório ([`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi)) mantém a base original (`v0.11.2`) compatível com Cloudflare Workers e adiciona a adaptação completa para **Docker / Portainer + Traefik**, identidade visual **InterNF**, suporte fiscal à **Bahia (NF-e e NFC-e)**, **Fase 1 Contábil + perfil Contador**, **Fase 2 Reforma Tributária 2027**, **NFS-e NT 009 `v1.02`**, **DANFSe v2.0 em PDF**, **CC-e + DACCE em PDF** e **Documentação interativa da API (`/docs`)**.
 
 ---
 
-## Novidades desta edição (`v0.11.2-1`)
+## Novidades da versão `v0.11.3`
+
+- **Identidade visual InterNF e nova tela de login:** marca **InterNF — Soluções e Tecnologia** com paleta laranja (modos claro e escuro), tela de entrada em duas colunas com consulta ao status `/health`, botão para exibir/ocultar o segredo e aviso de Caps Lock ativado.
+- **Manifestação e Distribuição DF-e (cadeias CA):** inclusão das cadeias `ISRG Root YR/YE` e `AC SERPRO AR46` no bundle `container/ca/`, eliminando o erro `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` ao comunicar com o Ambiente Nacional.
+- **Fase 1 Contábil:**
+  - Separação entre **Entradas** (`tpNF=0`) e **Saídas** (`tpNF=1`) nos relatórios (`/v1/relatorios/notas` e painel), além de retenções federais na NFS-e e consolidação de **IBS, CBS e Imposto Seletivo (IS)**.
+  - Planilha `.xlsx` de exportação enriquecida com abas analíticas detalhadas de itens, tributos e retenções.
+  - Auditoria automática de **quebras/lacunas de numeração** por modelo e série.
+  - Perfil **Contador (somente leitura)** via variável `ACCOUNTANT_SECRET` ou cadastro cifrado no painel, permitindo consulta de notas, relatórios e exportações sem acesso às chaves de API ou emissão.
+- **Fase 2 Reforma Tributária 2027:**
+  - **NF-e / NFC-e (NT 2025.002-RTC e NT 2024.002):** suporte a `finalidade: "credito" | "debito"` (`finNFe` `5` e `6`), `tipoNotaCredito` (`<tpNFCredito>`), `tipoNotaDebito` (`<tpNFDebito>`), `municipioFatoGeradorIbs` (`<cMunFGIBS>`), `<vNFTot>` e dados transacionais de pagamento (`dataPagamento`, `transacional`, `cartao.cnpjRecebedor`, `cartao.idTerminal`).
+  - **NFS-e Nacional (NT 009 e evento `e105102`):** suporte a `finalidade` (`finNFSe`), `chaveRejeitada` (`chNFSeRej`), `substituicao` (`<subst>`), grupo `<IBSCBS>` na DPS e endpoint **`POST /v1/nfse/:id/cancelar-substituicao`**.
+- **Documentação interativa da API (`/docs` e `#documentacao`):** central nativa 100% local (sem CDN externa, compatível com a CSP `script-src 'self'`), alimentada por `GET /v1/openapi.json`, com guia rápido de integração, busca/filtro por tag, explorador de schemas, snippets prontos (**cURL**, **JavaScript**, **Python**, **PHP** e **C#**), playground **Testar na hora**, tabela de códigos de erro e download em 1 clique da **Collection Postman v2.1** e do `openapi.json`.
+- **NFS-e Nacional NT 009 `v1.02` em Produção Restrita (`homologacao`):** atualização dos XSDs oficiais (`20261208`) e emissão dinâmica de `versao="1.02"` em homologação (mantendo `1.01` em produção) na DPS e eventos, resolvendo a rejeição `E1235` em `TVerNFSe`.
+
+<details>
+<summary>Resumo do que veio na edição anterior (v0.11.2-1)</summary>
 
 - **Docker / Portainer + Traefik (self-hosted):** execução em container único **Node.js 24** com SQLite local (WAL), armazenamento de arquivos em disco, transporte **mTLS nativo** com a cadeia ICP-Brasil, suporte a proxy reverso (`PUBLIC_URL` / `TRUST_PROXY`), agendador periódico interno (a cada 5 minutos) e imagem multi-arch (`amd64` e `arm64`) em `ghcr.io/leosantosfsa/nfapi:latest`.
 - **NF-e na Bahia (SEFAZ-BA):** endpoints de homologação e produção da SEFAZ-BA (modelo 55), suporte ao campo `autorizados` (`<autXML>`) na emissão e inclusão automática do CNPJ da SEFAZ-BA (`13937073000156`) quando omitido (evita a rejeição `cStat 486`).
 - **NFC-e na Bahia (SVRS + QR Code v3):** emissão de NFC-e (modelo 65) para a BA via SVRS com as URLs oficiais ENCAT de QR Code v3 e consulta, além do `<autXML>` automático.
-- **NFS-e Padrão Nacional (NT 009):** inclusão de `<indDest>0</indDest>` em `<infDPS>` no leiaute `1.01-nt009` em homologação, resolvendo a rejeição `E1235` da SEFIN Nacional.
 - **DANFSe v2.0 em PDF:** geração sob demanda do PDF oficial da NFS-e (`GET /v1/nfse/:id/danfse`) e visualização direta pelo botão **DANFSe (PDF)** no painel.
 - **Carta de Correção (CC-e) e DACCE em PDF:** formulário de registro de CC-e direto no detalhe da NF-e no painel (`/setup`), geração de **DACCE (PDF)** (`GET /v1/nfe/:id/carta-correcao/:sequencia/pdf`) e botão de download no histórico de eventos.
-- **Tela de Atualização com busca de versão e Changelog:** comparação com sufixo de revisão (`x.y.z-r`), consulta direta ao canal `leosantosfsa/nfapi@main` em modo Docker (configurável por `NFAPI_UPDATE_REPO` e `NFAPI_UPDATE_REF`) e histórico integrado em `/setup#atualizacao`.
+- **Tela de Atualização com busca de versão e Changelog:** comparação com sufixo de revisão (`x.y.z-r`), consulta direta ao canal `leosantosfsa/nfapi@main` em modo Docker e histórico integrado em `/setup#atualizacao`.
+
+</details>
 
 ---
 
@@ -73,9 +90,9 @@ O painel é a tela de trabalho e configuração do emitente:
 
 - **Visão geral:** notas do período por modelo e situação, valor autorizado por dia, notas recebidas e alertas (certificado perto de vencer, notas sem resposta, NFC-e em contingência, consulta bloqueada, versão nova).
 - **Notas emitidas:** filtros por período, modelo, situação e ambiente, além de busca por número, chave de acesso, referência, nome ou documento do destinatário. Cada nota exibe os dados completos, retornos do governo, download de arquivos (**XML**, eventos, **DANFE**, **DANFCE**, **DANFSe v2.0** e **DACCE em PDF**), **registro de Carta de Correção (CC-e)** direto no detalhe da NF-e e cancelamento.
-- **Relatórios e exportação:** totais do período com impostos, agrupamentos por CFOP, natureza, destinatário e fornecedor, além de exportação em ZIP dos XML com planilha `.xlsx` para o contador.
+- **Relatórios e exportação:** totais do período separados em Saídas/Entradas e por modelo, impostos (incluindo retenções NFS-e e IBS/CBS/IS), agrupamentos por CFOP, natureza, destinatário e fornecedor, auditoria de lacunas de numeração e exportação em ZIP dos XML com planilha `.xlsx` multi-abas para o contador.
 - **Notas recebidas:** status da distribuição DF-e no Ambiente Nacional, listagem filtrável, histórico de eventos/manifestações, XML/DANFE completo e manifestação do destinatário.
-- **Configuração, Chaves de API, Atualização e Atividade:** instalação do `.pfx`, autoteste mTLS, liberação de produção, cadastro de séries, logotipo, distribuição DF-e, gestão de chaves de API, **busca de versão publicada + Changelog** e trilha de auditoria.
+- **Configuração, Chaves de API, Documentação, Atualização e Atividade:** instalação do `.pfx`, autoteste mTLS, liberação de produção, cadastro de séries, logotipo, acesso **Contador (somente leitura)**, distribuição DF-e, gestão de chaves de API, **Documentação interativa da API (`/docs` e `#documentacao`)**, **busca de versão publicada + Changelog** e trilha de auditoria.
 
 As notas emitidas antes da versão `0.10.0` não tinham o destinatário indexado para busca; o cofre lê os XML arquivados aos poucos quando o painel é aberto.
 
@@ -85,7 +102,7 @@ As notas emitidas antes da versão `0.10.0` não tinham o destinatário indexado
 
 Todas as chamadas levam a chave de API em `Authorization: Bearer nfapi_...`.
 
-O contrato completo (OpenAPI 3.1), com todos os campos e exemplos, está em [`docs/openapi.json`](docs/openapi.json) e é servido pelo próprio cofre em `GET /v1/openapi.json`.
+O contrato completo (OpenAPI 3.1), com todos os campos e exemplos, está em [`docs/openapi.json`](docs/openapi.json), é servido pelo próprio cofre em `GET /v1/openapi.json` e pode ser explorado visualmente com exemplos de código (`cURL`, `JavaScript`, `Python`, `PHP`, `C#`), testes ao vivo e download de **Collection Postman** em **`/docs`** (ou dentro do painel em **Integração → Documentação da API**).
 
 Os três documentos seguem o mesmo desenho (`{doc}` é `nfse`, `nfe` modelo 55 ou `nfce` modelo 65):
 
@@ -96,6 +113,7 @@ Os três documentos seguem o mesmo desenho (`{doc}` é `nfse`, `nfe` modelo 55 o
 | `GET /v1/{doc}/:id` | Consulta uma emissão |
 | `GET /v1/{doc}/:id/xml` | Baixa o XML autorizado |
 | `POST /v1/{doc}/:id/cancelar` | Cancela |
+| `POST /v1/nfse/:id/cancelar-substituicao` | NFS-e: cancela por substituição (`e105102`) informando `chaveSubstituta` |
 | `POST /v1/{doc}/:id/consultar` | NF-e e NFC-e: consulta a SEFAZ e fecha uma emissão que ficou sem resposta |
 | `POST /v1/nfe/:id/carta-correcao` | NF-e: registra uma carta de correção (CC-e) |
 | `GET /v1/nfe/:id/carta-correcao/:sequencia/pdf` | NF-e: DACCE em PDF da carta de correção |
@@ -123,7 +141,7 @@ Os três documentos seguem o mesmo desenho (`{doc}` é `nfse`, `nfe` modelo 55 o
 - **Sem lacunas por rejeição.** Nota rejeitada não existe para a SEFAZ: o número volta para a série.
 - **UFs atendidas.** NF-e: **BA (SEFAZ-BA)**, SP e as UFs autorizadas pela SVRS (AC, AL, AP, CE, DF, ES, PA, PB, PI, RJ, RN, RO, RR, SC, SE, TO). NFC-e: **BA (SVRS)** e SP. `GET /v1/cofre` devolve a lista ativa na versão instalada.
 - **Autorizados ao XML (`<autXML>`).** O pedido aceita `autorizados` com CPF/CNPJ autorizados a baixar o XML; na Bahia (`uf = "BA"`), quando não informado, o cofre inclui automaticamente o CNPJ da SEFAZ-BA (`13937073000156`) exigido pelo webservice (`cStat 486`).
-- **Reforma tributária.** O grupo de IBS e CBS (`impostos.ibsCbs`) já é exigido do regime normal em homologação; o cofre repassa como informado e soma os totais. Cobre alíquota reduzida, diferimento, devolução de tributo, tributação regular, compras governamentais, IBS e CBS do Simples Nacional, estorno de crédito e crédito presumido, além do Imposto Seletivo (`impostos.impostoSeletivo`). Ainda fora: regime monofásico (combustíveis), transferência de crédito, ajuste de competência e crédito presumido da Zona Franca de Manaus. O valor da nota (`vNF`) ainda não inclui IBS, CBS nem Imposto Seletivo.
+- **Reforma tributária 2027 (NF-e e NFC-e):** além de `impostos.ibsCbs` e `impostos.impostoSeletivo` (com soma automática em `<IBSCBSTot>` e `<vNFTot>`), suporta `finalidade: "credito" | "debito"` (`finNFe` `5`/`6`), `tipoNotaCredito`, `tipoNotaDebito`, `municipioFatoGeradorIbs` (`<cMunFGIBS>`) e os campos de pagamento da NT 2024.002 (`dataPagamento`, `transacional`, `cartao.cnpjRecebedor`, `cartao.idTerminal`). Ainda fora: regime monofásico (combustíveis), transferência de crédito, ajuste de competência e crédito presumido da Zona Franca de Manaus.
 - **Exportação e importação.** Na exportação, o destinatário vai com `idEstrangeiro` e endereço no exterior (`uf: "EX"`, `codigoMunicipio: "9999999"`, `codigoPais`), a nota leva `exportacao` (UF e local de embarque) e o item pode levar `exportacao` (drawback e exportação indireta). Na importação, o item leva `importacao` (DI com adições) e `impostos.ii`.
 - **Cupom e PDFs.** O cofre gera sob demanda a partir dos XML arquivados:
   - **DANFE NF-e (A4):** canhoto, código de barras, duplicatas, transportador, folhas de continuação, marca d'água `CANCELADA` / `SEM VALOR FISCAL` e totais de IBS/CBS/IS nas informações complementares;
@@ -202,9 +220,9 @@ curl -X POST https://SEU-COFRE/v1/nfse \
 ```
 
 - **Idempotência por `referencia`:** reenviar a mesma referência nunca duplica nota nos três documentos; se mudou o conteúdo, devolve `referencia_com_conteudo_diferente` (apenas notas rejeitadas podem ser corrigidas com a mesma referência).
-- **Homologação NT 009:** no leiaute `1.01-nt009` de homologação, a DPS já envia `<indDest>0</indDest>` automaticamente.
+- **Homologação NT 009 (`v1.02`) e Reforma Tributária:** em homologação (Produção Restrita), a DPS e os eventos usam `versao="1.02"` (com `<finNFSe>`, `<chNFSeRej>`, `<indDest>`, `<subst>` e grupo `<IBSCBS>`); em produção, seguem em `versao="1.01"`.
 - **DANFSe PDF:** após autorização, `GET /v1/nfse/:id/danfse` gera o PDF oficial v2.0.
-- **Cancelamento:** `POST /v1/nfse/:id/cancelar` com `{ "motivo": "erro_emissao", "justificativa": "..." }`.
+- **Cancelamento:** `POST /v1/nfse/:id/cancelar` (`e101101`) com `{ "motivo": "erro_emissao", "justificativa": "..." }`, ou `POST /v1/nfse/:id/cancelar-substituicao` (`e105102`) informando `chaveSubstituta`.
 
 Os schemas completos de validação ficam em [`src/nfse/schema.ts`](src/nfse/schema.ts) e [`src/nfe/schema.ts`](src/nfe/schema.ts).
 
@@ -261,8 +279,20 @@ pnpm testar-certificado caminho/certificado.pfx
 
 ---
 
+## Apoie o projeto (Doações)
+
+Este projeto e suas evoluções (runtime Docker/Portainer, adaptações fiscais, documentação interativa e suporte à Reforma Tributária) são mantidos de forma aberta sob licença MIT. Se o sistema ajuda sua empresa ou seus clientes, considere contribuir com qualquer valor via **PIX** para ajudar a manter o projeto evoluindo:
+
+- **Chave PIX (aleatória):**
+
+```text
+c818703a-bdf2-4b87-9125-7b8fad020cf0
+```
+
+---
+
 ## Créditos e Licença
 
 - **Autor original:** [**Quevenapp**](https://github.com/Quevenapp/nfapi) — arquitetura base do Cofre NFapi, motor fiscal NF-e/NFC-e/NFS-e, assinatura XML, distribuição DF-e, relatórios, exportações e painel administrativo.
-- **Adaptação e extensões (`v0.11.2-1`):** [`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi) — runtime Docker/Portainer + Traefik (SQLite, volume local, mTLS Node.js, GHCR), suporte SEFAZ-BA e NFC-e BA, ajuste NT 009 da NFS-e, DANFSe v2.0 PDF, formulário de CC-e + DACCE PDF e busca de versão/Changelog na tela de Atualização.
+- **Adaptação e extensões (`v0.11.2-1` → `v0.11.3`):** [`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi) — identidade **InterNF**, runtime Docker/Portainer + Traefik (SQLite, volume local, mTLS Node.js, GHCR), suporte SEFAZ-BA e NFC-e BA, cadeias CA Ambiente Nacional, Fase 1 Contábil + perfil Contador, Fase 2 Reforma Tributária 2027, documentação interativa (`/docs`), ajuste NT 009 `v1.02` da NFS-e, DANFSe v2.0 PDF, formulário de CC-e + DACCE PDF e busca de versão/Changelog na tela de Atualização.
 - **Licença:** MIT.

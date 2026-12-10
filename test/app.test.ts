@@ -395,7 +395,7 @@ describe("atualização pelo botão", () => {
 		const cofre = createApp(() => transport, {
 			fetch: async (input, init) => {
 				chamadas.push({ url: String(input), method: init?.method ?? "GET" });
-				return Response.json({ name: "nfapi", version: "0.11.2-2" });
+				return Response.json({ name: "nfapi", version: "9.9.9" });
 			},
 		});
 		const selfEnv = { ...env, SELF_HOSTED: true };
@@ -404,7 +404,7 @@ describe("atualização pelo botão", () => {
 		const estado = (await res.json()) as Json;
 		expect(estado).toMatchObject({
 			instalada: VAULT_VERSION,
-			publicada: "0.11.2-2",
+			publicada: "9.9.9",
 			haAtualizacao: true,
 			suportaGatilho: false,
 			canal: "leosantosfsa/nfapi@main",

@@ -309,7 +309,7 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			const atualizacaoRes = await fetch(`${baseUrl}/admin/atualizacao`, { headers: adminHeaders });
 			expect(atualizacaoRes.status).toBe(200);
 			expect(await atualizacaoRes.json()).toMatchObject({
-				instalada: "0.11.2-1",
+				instalada: "0.11.3",
 				canal: "leosantosfsa/nfapi@main",
 				suportaGatilho: false,
 			});

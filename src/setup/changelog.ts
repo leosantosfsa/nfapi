@@ -7,6 +7,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
 	{
+		versao: "0.11.3",
+		data: "2026-12-10",
+		titulo: "InterNF, Cadeias CA, Fase 1 Contábil, Fase 2 RTC 2027, Documentação /docs e NFS-e v1.02",
+		itens: [
+			"Identidade visual InterNF e nova tela de login em duas colunas com status online em tempo real, alternar visibilidade do segredo e aviso de Caps Lock.",
+			"Cadeias CA ISRG Root YR/YE e AC SERPRO AR46 incluídas no bundle de confiança, corrigindo UNABLE_TO_GET_ISSUER_CERT_LOCALLY na manifestação e distribuição DF-e.",
+			"Fase 1 Contábil: separação de NF-e Entrada/Saída nos relatórios, retenções federais na NFS-e, totais IBS/CBS/IS, novas abas analíticas na planilha .xlsx, auditoria de lacunas de numeração e perfil Contador (somente leitura).",
+			"Fase 2 Reforma Tributária 2027: Nota de Crédito/Débito (finNFe 5/6), cMunFGIBS, vNFTot e campos de pagamento NT 2024.002 na NF-e/NFC-e; IBSCBS, substituição e evento e105102 (POST /v1/nfse/:id/cancelar-substituicao) na NFS-e.",
+			"Documentação interativa da API no painel (#documentacao) e em /docs: busca por rotas, explorador de schemas, snippets (cURL, JS, Python, PHP, C#), Testar na hora e download da Collection Postman v2.1.",
+			"NFS-e Nacional (Produção Restrita / homologação): atualização para os XSDs NT 009 v1.02 (20261208) e envio dinâmico de versao=\"1.02\" em homologação, resolvendo a rejeição E1235.",
+		],
+	},
+	{
 		versao: "0.11.2-1",
 		data: "2026-12-01",
 		titulo: "Docker/Portainer, SEFAZ-BA, NFC-e BA, NFS-e Nacional, DANFSe v2.0, CC-e/DACCE e Atualização",
