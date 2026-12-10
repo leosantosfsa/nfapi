@@ -76,8 +76,23 @@ describe("acesso", () => {
 		const html = await setup.text();
 		expect(html).toContain("InterNF");
 		expect(html).toContain("/setup/logo.png");
+		expect(html).toContain("/setup/docs.js");
+		expect(html).toContain('href="#documentacao"');
 		expect(html).toContain("Atualização");
 		expect((await app.request(`${ORIGIN}/setup/app.js`, {}, env)).headers.get("content-type")).toContain("javascript");
+
+		const docs = await app.request(`${ORIGIN}/docs`, {}, env);
+		expect(docs.status).toBe(200);
+		expect(docs.headers.get("content-security-policy")).toContain("script-src 'self'");
+		expect(docs.headers.get("content-security-policy")).not.toContain("unsafe-inline");
+		const docsHtml = await docs.text();
+		expect(docsHtml).toContain("InterNF");
+		expect(docsHtml).toContain("/setup/docs.js");
+		expect(docsHtml).toContain("/setup/app.css");
+		const docsJs = await app.request(`${ORIGIN}/setup/docs.js`, {}, env);
+		expect(docsJs.status).toBe(200);
+		expect(docsJs.headers.get("content-type")).toContain("javascript");
+		expect(await docsJs.text()).toContain("InterNFDocs");
 
 		const logoRes = await app.request(`${ORIGIN}/setup/logo.png`, {}, env);
 		expect(logoRes.status).toBe(200);

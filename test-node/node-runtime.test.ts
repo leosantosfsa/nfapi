@@ -10,6 +10,7 @@ import { applyMigrations, openSqliteD1 } from "../src/node/d1-sqlite";
 import { NodeMtlsTransport } from "../src/node/mtls-transport";
 import { createFsR2Bucket } from "../src/node/r2-fs";
 import { normalizeRequestOrigin, startNodeServer } from "../src/node/server";
+import { DOCS_JS, SETUP_JS } from "../src/setup/page";
 import { TransportError } from "../src/transport";
 import { crc32 } from "../src/zip";
 
@@ -292,6 +293,8 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 
 			expect((await fetch(`${baseUrl}/setup`)).status).toBe(200);
 			expect((await fetch(`${baseUrl}/setup/app.js`)).status).toBe(200);
+			expect((await fetch(`${baseUrl}/setup/docs.js`)).status).toBe(200);
+			expect((await fetch(`${baseUrl}/docs`)).status).toBe(200);
 			expect((await fetch(`${baseUrl}/setup/app.css`)).status).toBe(200);
 			const logoRes = await fetch(`${baseUrl}/setup/logo.png`);
 			expect(logoRes.status).toBe(200);
@@ -382,5 +385,12 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			trustProxy: true,
 		});
 		expect(normalized.url).toBe("https://cofre.empresa.com.br/v1/exportacoes?a=1");
+	});
+
+	it("scripts do painel e da documentação compilam sem erros de sintaxe e sem innerHTML", () => {
+		expect(() => new Function(SETUP_JS)).not.toThrow();
+		expect(() => new Function(DOCS_JS)).not.toThrow();
+		expect(SETUP_JS).not.toContain("innerHTML");
+		expect(DOCS_JS).not.toContain("innerHTML");
 	});
 });

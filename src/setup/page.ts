@@ -8,6 +8,7 @@
 import { VAULT_VERSION } from "../protocol";
 import { CHANGELOG } from "./changelog";
 
+export { DOCS_HTML, DOCS_JS } from "./docs";
 export { SETUP_CSS } from "./estilo";
 export { INTERNF_LOGO_PNG } from "./logo";
 export { SETUP_JS } from "./script";
@@ -39,6 +40,7 @@ const ICONES = {
 	chaves: icone('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M16 7l3 3"/>'),
 	atualizacao: icone('<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/>'),
 	atividade: icone('<path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>'),
+	documentacao: icone('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5a2.5 2.5 0 0 0-2.5 2.5z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/><path d="m10 8-2 2 2 2"/><path d="m14 8 2 2-2 2"/>'),
 	menu: icone('<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>'),
 	fechar: icone('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>'),
 	olho: icone('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
@@ -105,7 +107,7 @@ export const SETUP_HTML = `<!doctype html>
 				<button type="submit" class="primary wide">Entrar no painel</button>
 			</form>
 			<p id="login-error" class="alert" role="alert" hidden></p>
-			<p class="login-foot">InterNF · Soluções e Tecnologia · Baseado em Cofre NFapi</p>
+			<p class="login-foot">InterNF · Soluções e Tecnologia · Baseado em Cofre NFapi · <a href="/docs">Documentação da API</a></p>
 		</section>
 	</div>
 </main>
@@ -130,6 +132,8 @@ export const SETUP_HTML = `<!doctype html>
 		<a class="nav-item" href="#chaves" data-nav="chaves">${ICONES.chaves}<span>Chaves de API</span></a>
 		<a class="nav-item" href="#atualizacao" data-nav="atualizacao">${ICONES.atualizacao}<span>Atualização</span><span id="nav-update" class="dot" hidden></span></a>
 		<a class="nav-item" href="#atividade" data-nav="atividade">${ICONES.atividade}<span>Atividade</span></a>
+		<p class="nav-group">Integração</p>
+		<a class="nav-item" href="#documentacao" data-nav="documentacao">${ICONES.documentacao}<span>Documentação da API</span></a>
 		<div class="sidebar-foot">
 			<span id="version" class="muted small"></span>
 			<button type="button" id="logout" class="link">Sair</button>
@@ -538,7 +542,7 @@ export const SETUP_HTML = `<!doctype html>
 				<div class="heading">
 					<div>
 						<h1>Chaves de API</h1>
-						<p class="muted">Os seus sistemas emitem notas chamando este cofre direto, com uma chave de API.</p>
+						<p class="muted">Os seus sistemas emitem notas chamando este cofre direto, com uma chave de API. <a href="#documentacao">Ver documentação e exemplos da API</a></p>
 					</div>
 				</div>
 				<div class="settings">
@@ -638,6 +642,17 @@ export const SETUP_HTML = `<!doctype html>
 					</div>
 				</div>
 			</section>
+
+			<!-- ---------- Documentação da API ---------- -->
+			<section class="view" data-view="documentacao" hidden>
+				<div class="heading">
+					<div>
+						<h1>Documentação da API</h1>
+						<p class="muted">Guia de integração, endpoints OpenAPI, snippets prontos e testes interativos.</p>
+					</div>
+				</div>
+				<div id="docs-panel-root"></div>
+			</section>
 		</main>
 	</div>
 
@@ -654,6 +669,7 @@ export const SETUP_HTML = `<!doctype html>
 	</aside>
 </div>
 
+<script src="/setup/docs.js"></script>
 <script src="/setup/app.js"></script>
 </body>
 </html>`;

@@ -1138,6 +1138,14 @@ export const SETUP_JS = String.raw`(function () {
 		});
 	}
 
+	// ---------- Documentação da API ----------
+
+	async function renderDocumentacao() {
+		if (window.InterNFDocs) {
+			await window.InterNFDocs.mount($("docs-panel-root"), { standalone: false, ehContador: ehContador() });
+		}
+	}
+
 	// ---------- Navegação ----------
 
 	var TELAS = {
@@ -1148,7 +1156,8 @@ export const SETUP_JS = String.raw`(function () {
 		configuracao: ["Configuração", renderConfiguracao],
 		chaves: ["Chaves de API", renderKeys],
 		atualizacao: ["Atualização", function () { return renderUpdate(false); }],
-		atividade: ["Atividade", renderAudit]
+		atividade: ["Atividade", renderAudit],
+		documentacao: ["Documentação da API", renderDocumentacao]
 	};
 
 	function fecharMenu() {

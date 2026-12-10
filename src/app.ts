@@ -19,7 +19,7 @@ import { hashContadorSecret, isAdminSecret, secretIsStrong, verifyContadorSecret
 import { PfxError, parsePfx } from "./pfx";
 import { VAULT_VERSION } from "./protocol";
 import { runSelfTest } from "./selftest";
-import { INTERNF_LOGO_PNG, SETUP_CSS, SETUP_HTML, SETUP_JS } from "./setup/page";
+import { DOCS_HTML, DOCS_JS, INTERNF_LOGO_PNG, SETUP_CSS, SETUP_HTML, SETUP_JS } from "./setup/page";
 import * as store from "./store";
 import type { Transport } from "./transport";
 
@@ -120,7 +120,12 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 		c.header("content-security-policy", CSP);
 		return c.html(SETUP_HTML);
 	});
+	app.get("/docs", (c) => {
+		c.header("content-security-policy", CSP);
+		return c.html(DOCS_HTML);
+	});
 	app.get("/setup/app.js", (c) => c.body(SETUP_JS, 200, { "content-type": "text/javascript; charset=utf-8" }));
+	app.get("/setup/docs.js", (c) => c.body(DOCS_JS, 200, { "content-type": "text/javascript; charset=utf-8" }));
 	app.get("/setup/app.css", (c) => c.body(SETUP_CSS, 200, { "content-type": "text/css; charset=utf-8" }));
 	app.get("/setup/logo.png", (c) =>
 		c.body(INTERNF_LOGO_PNG as Uint8Array<ArrayBuffer>, 200, {
