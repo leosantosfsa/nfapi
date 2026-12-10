@@ -46,7 +46,8 @@ const CHAVE = "35503082112223330001810000000000042261112345678907";
 const CHAVE_SUBSTITUTA = "35503082112223330001810000000000043261112345678901";
 
 function validar(xml: string, ambiente: Ambiente): string[] {
-	const arquivo = path.join(pastaEventos(nfseAmbiente(ambiente).schemas), "pedRegEvento_v1.01.xsd");
+	const cfg = nfseAmbiente(ambiente);
+	const arquivo = path.join(pastaEventos(cfg.schemas), `pedRegEvento_v${cfg.versao}.xsd`);
 	const xsd = XmlDocument.fromBuffer(fs.readFileSync(arquivo), { url: pathToFileURL(arquivo).href });
 	const validador = XsdValidator.fromDoc(xsd);
 	const doc = XmlDocument.fromString(xml);

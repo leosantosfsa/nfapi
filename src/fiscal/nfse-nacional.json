@@ -1,17 +1,19 @@
 {
-	"$comentario": "NFS-e pelo Sistema Nacional. Fonte: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica. O ambiente de testes (produção restrita) já usa o leiaute da NT 009, que ainda não entrou em produção.",
+	"$comentario": "NFS-e pelo Sistema Nacional. Fonte: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica. O ambiente de testes (produção restrita) usa o leiaute 1.02 da NT 009, enquanto a produção atual mantém 1.01.",
 	"assinatura": "rsa-sha256",
 	"ambientes": {
 		"producao": {
 			"adn": "https://adn.nfse.gov.br",
 			"sefin": "https://sefin.nfse.gov.br/SefinNacional",
 			"leiaute": "1.01",
+			"versao": "1.01",
 			"schemas": "producao"
 		},
 		"homologacao": {
 			"adn": "https://adn.producaorestrita.nfse.gov.br",
 			"sefin": "https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional",
-			"leiaute": "1.01-nt009",
+			"leiaute": "1.02",
+			"versao": "1.02",
 			"schemas": "producao-restrita"
 		}
 	}

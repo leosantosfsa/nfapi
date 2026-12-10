@@ -3,7 +3,7 @@
 //
 // A ordem das tags segue os XSD oficiais em schemas/nfse.
 // Há dois leiautes em vigor: o de produção ("1.01") e o da NT 009
-// ("1.01-nt009"), já exigido no ambiente de testes. As diferenças estão
+// ("1.02"), já exigido no ambiente de testes. As diferenças estão
 // marcadas com `nt009` abaixo e os testes validam os dois contra os XSD.
 
 import type { Ambiente, LeiauteDps } from "../fiscal/dados";
@@ -126,7 +126,8 @@ function totalTributos(t: NfseInput["tributacao"]["totalTributos"]): string {
 }
 
 export function montarDps(input: NfseInput, ctx: DpsContexto): DpsMontada {
-	const nt009 = ctx.leiaute === "1.01-nt009";
+	const nt009 = ctx.leiaute !== "1.01";
+	const versao = ctx.leiaute === "1.02" ? "1.02" : "1.01";
 	const dataEmissao = input.dataEmissao
 		? normalizarDataHora(input.dataEmissao)
 		: agoraEmBrasilia(ctx.agora ?? new Date());
@@ -266,7 +267,7 @@ export function montarDps(input: NfseInput, ctx: DpsContexto): DpsMontada {
 						? grupo("gRefNFSe", ...ib.notasReferenciadas.map((ch) => tag("refNFSe", ch)))
 						: "",
 					tag("tpEnteGov", ib.tipoEnteGovernamental),
-					tag("indDest", ib.indicadorDestinatario),
+					nt009 ? "" : tag("indDest", ib.indicadorDestinatario),
 					grupo("valores", trib),
 				);
 			})()
@@ -293,6 +294,6 @@ export function montarDps(input: NfseInput, ctx: DpsContexto): DpsMontada {
 		vals +
 		ibsCbs;
 
-	const xml = `<DPS xmlns="${NAMESPACE}" versao="1.01"><infDPS Id="${id}">${infDps}</infDPS></DPS>`;
+	const xml = `<DPS xmlns="${NAMESPACE}" versao="${versao}"><infDPS Id="${id}">${infDps}</infDPS></DPS>`;
 	return { xml, id, dataEmissao };
 }

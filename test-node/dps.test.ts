@@ -45,7 +45,8 @@ afterAll(() => {
 
 /** Valida contra o XSD oficial do ambiente; devolve a lista de erros (vazia = válido). */
 function validar(xml: string, ambiente: Ambiente): string[] {
-	const arquivo = path.join(pastaDeSchemas(nfseAmbiente(ambiente).schemas), "DPS_v1.01.xsd");
+	const cfg = nfseAmbiente(ambiente);
+	const arquivo = path.join(pastaDeSchemas(cfg.schemas), `DPS_v${cfg.versao}.xsd`);
 	const xsd = XmlDocument.fromBuffer(fs.readFileSync(arquivo), { url: pathToFileURL(arquivo).href });
 	const validador = XsdValidator.fromDoc(xsd);
 	const doc = XmlDocument.fromString(xml);
@@ -154,6 +155,8 @@ describe("montarDps", () => {
 		const deHomologacao = montarDps(completa, contexto("homologacao")).xml;
 		expect(validar(deProducao, "homologacao")).not.toEqual([]);
 		expect(validar(deHomologacao, "producao")).not.toEqual([]);
+		expect(deHomologacao).toContain('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">');
+		expect(deProducao).toContain('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">');
 		expect(deHomologacao).toContain("<finNFSe>0</finNFSe>");
 		expect(deProducao).not.toContain("finNFSe");
 	});

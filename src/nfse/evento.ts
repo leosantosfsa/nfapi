@@ -2,7 +2,7 @@
 // (evento e101101). O leiaute é o mesmo nos dois ambientes; os testes validam
 // contra os XSD oficiais de cada um.
 
-import type { Ambiente } from "../fiscal/dados";
+import { type Ambiente, nfseAmbiente } from "../fiscal/dados";
 import { z } from "zod";
 import { NAMESPACE, agoraEmBrasilia, grupo, tag } from "./dps";
 
@@ -33,6 +33,7 @@ export interface EventoContexto {
 	autor: { tipo: "cnpj" | "cpf"; numero: string };
 	chaveAcesso: string;
 	versaoAplicativo: string;
+	versao?: "1.01" | "1.02";
 	agora?: Date;
 }
 
@@ -55,9 +56,10 @@ export function montarPedidoCancelamento(
 			tag("cMotivo", MOTIVO[input.motivo]),
 			tag("xMotivo", input.justificativa),
 		);
+	const versao = ctx.versao ?? nfseAmbiente(ctx.ambiente).versao;
 	return {
 		id,
-		xml: `<pedRegEvento xmlns="${NAMESPACE}" versao="1.01"><infPedReg Id="${id}">${inf}</infPedReg></pedRegEvento>`,
+		xml: `<pedRegEvento xmlns="${NAMESPACE}" versao="${versao}"><infPedReg Id="${id}">${inf}</infPedReg></pedRegEvento>`,
 	};
 }
 
@@ -81,8 +83,9 @@ export function montarPedidoCancelamentoSubstituicao(
 			tag("xMotivo", input.justificativa),
 			tag("chSubstituta", input.chaveSubstituta),
 		);
+	const versao = ctx.versao ?? nfseAmbiente(ctx.ambiente).versao;
 	return {
 		id,
-		xml: `<pedRegEvento xmlns="${NAMESPACE}" versao="1.01"><infPedReg Id="${id}">${inf}</infPedReg></pedRegEvento>`,
+		xml: `<pedRegEvento xmlns="${NAMESPACE}" versao="${versao}"><infPedReg Id="${id}">${inf}</infPedReg></pedRegEvento>`,
 	};
 }

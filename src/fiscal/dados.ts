@@ -10,7 +10,7 @@ import nfse from "./nfse-nacional.json";
 export type Ambiente = "producao" | "homologacao";
 
 /** Leiautes da DPS que a API sabe gerar. */
-export type LeiauteDps = "1.01" | "1.01-nt009";
+export type LeiauteDps = "1.01" | "1.02";
 
 export type PerfilAssinatura = "rsa-sha1" | "rsa-sha256";
 
@@ -20,6 +20,8 @@ export interface NfseAmbiente {
 	/** Host do Ambiente de Dados Nacional (parametrização municipal, distribuição). */
 	adn: string;
 	leiaute: LeiauteDps;
+	/** Atributo versao exigido no XML de DPS e pedRegEvento. */
+	versao: "1.01" | "1.02";
 	/** Pasta dos XSD oficiais em schemas/nfse/. */
 	schemas: string;
 }
