@@ -19,7 +19,7 @@ import { isAdminSecret, secretIsStrong } from "./crypto";
 import { PfxError, parsePfx } from "./pfx";
 import { VAULT_VERSION } from "./protocol";
 import { runSelfTest } from "./selftest";
-import { SETUP_CSS, SETUP_HTML, SETUP_JS } from "./setup/page";
+import { INTERNF_LOGO_PNG, SETUP_CSS, SETUP_HTML, SETUP_JS } from "./setup/page";
 import * as store from "./store";
 import type { Transport } from "./transport";
 
@@ -87,13 +87,19 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 	app.get("/health", (c) => c.json({ ok: true, version: VAULT_VERSION }));
 
 	const CSP =
-		"default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
+		"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 	app.get("/setup", (c) => {
 		c.header("content-security-policy", CSP);
 		return c.html(SETUP_HTML);
 	});
 	app.get("/setup/app.js", (c) => c.body(SETUP_JS, 200, { "content-type": "text/javascript; charset=utf-8" }));
 	app.get("/setup/app.css", (c) => c.body(SETUP_CSS, 200, { "content-type": "text/css; charset=utf-8" }));
+	app.get("/setup/logo.png", (c) =>
+		c.body(INTERNF_LOGO_PNG as Uint8Array<ArrayBuffer>, 200, {
+			"content-type": "image/png",
+			"cache-control": "public, max-age=86400",
+		}),
+	);
 
 	// ---------- Segredo configurado? ----------
 

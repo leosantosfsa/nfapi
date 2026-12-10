@@ -1,17 +1,16 @@
-// Estilo do painel do emitente. Segue a linguagem visual do ERP do Wabotia
-// (acento roxo, cantos de 8 e 12 px, tabelas com cabeçalho discreto), com as
-// fontes do sistema: a CSP do cofre não carrega fontes de fora.
+// Estilo do painel do emitente (identidade InterNF em laranja, cantos de 8 e 12 px,
+// tabelas com cabeçalho discreto), com as fontes do sistema: a CSP não carrega fontes de fora.
 
 export const SETUP_CSS = String.raw`:root {
-	--bg: #f5f5f8; --surface: #ffffff; --surface-alt: #f2f2f6; --surface-hover: #f6f4fd;
+	--bg: #f5f5f8; --surface: #ffffff; --surface-alt: #f2f2f6; --surface-hover: #fff7f2;
 	--border: #e6e5ec; --border-strong: #cdcbd7; --input-bg: #ffffff;
 	--text: #2b2834; --heading: #18161f; --muted: #5f5a6b; --subtle: #6e697c;
-	--accent: #5b3dc8; --accent-hover: #4b30ad; --accent-text: #ffffff; --accent-soft: #efebfc; --accent-strong: #4a2fae;
-	--focus-ring: 0 0 0 3px rgb(91 61 200 / 22%);
+	--accent: #eb5600; --accent-hover: #cf4a00; --accent-text: #ffffff; --accent-soft: #fff2ea; --accent-strong: #c24500;
+	--focus-ring: 0 0 0 3px rgb(235 86 0 / 24%);
 	--success: #1c6b40; --success-bg: #e7f4ec; --warning: #835000; --warning-bg: #fff2d6;
 	--danger: #a3261e; --danger-bg: #fdecea; --neutral: #4b4957; --neutral-bg: #efeff3; --info: #1b5a8c; --info-bg: #e8f1fa;
-	--nav: #f9f9fb; --nav-hover: #efeef4; --nav-text: #3a3746; --nav-muted: #6a6578; --nav-active: #ebe7fb; --nav-active-text: #4a2fae;
-	--series: #6a4fd6;
+	--nav: #f9f9fb; --nav-hover: #efeef4; --nav-text: #3a3746; --nav-muted: #6a6578; --nav-active: #ffefe5; --nav-active-text: #c24500;
+	--series: #eb5600;
 	--shadow: 0 1px 2px rgb(24 22 31 / 4%), 0 1px 3px rgb(24 22 31 / 4%);
 	--shadow-raised: 0 4px 16px rgb(24 22 31 / 8%);
 	--shadow-modal: 0 24px 64px rgb(24 22 31 / 18%), 0 2px 8px rgb(24 22 31 / 8%);
@@ -22,17 +21,19 @@ export const SETUP_CSS = String.raw`:root {
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--bg: #131218; --surface: #1b1a22; --surface-alt: #22212a; --surface-hover: #26232f;
+		--bg: #131218; --surface: #1b1a22; --surface-alt: #22212a; --surface-hover: #261e1a;
 		--border: #2d2b36; --border-strong: #45424f; --input-bg: #17161d;
 		--text: #e7e4ef; --heading: #f7f5fc; --muted: #aaa5b8; --subtle: #8f8a9e;
-		--accent: #a993f6; --accent-hover: #bba9fa; --accent-text: #1a1330; --accent-soft: #2b2445; --accent-strong: #cbbefb;
-		--focus-ring: 0 0 0 3px rgb(169 147 246 / 30%);
+		--accent: #ff7a2f; --accent-hover: #ff9254; --accent-text: #1a0d05; --accent-soft: #361d10; --accent-strong: #ff9c63;
+		--focus-ring: 0 0 0 3px rgb(255 122 47 / 32%);
 		--success: #bfeccf; --success-bg: #173d28; --warning: #fbe3b0; --warning-bg: #4a3410;
 		--danger: #ffd2cd; --danger-bg: #4d1d1a; --neutral: #e2e0ea; --neutral-bg: #2e2c37; --info: #cfe5fb; --info-bg: #14324d;
-		--nav: #16151c; --nav-hover: #22212a; --nav-text: #d9d5e4; --nav-muted: #9d98ab; --nav-active: #2b2445; --nav-active-text: #d4c9fc;
-		--series: #a993f6;
+		--nav: #16151c; --nav-hover: #22212a; --nav-text: #d9d5e4; --nav-muted: #9d98ab; --nav-active: #361d10; --nav-active-text: #ff9c63;
+		--series: #ff7a2f;
 		--shadow: 0 1px 2px rgb(0 0 0 / 30%); --shadow-raised: 0 4px 16px rgb(0 0 0 / 40%); --shadow-modal: 0 24px 64px rgb(0 0 0 / 55%);
 	}
+	.brand-logo-box { background: #ffffff; padding: 12px 16px; border-radius: 12px; }
+	.sidebar-logo-wrap { background: #ffffff; padding: 7px 10px; border-radius: 8px; }
 }
 
 * { box-sizing: border-box; }
@@ -156,10 +157,45 @@ form > .primary, form > .secondary { margin-top: 14px; }
 }
 
 /* ---------- Entrada ---------- */
-.login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
-.login-card { width: min(420px, 100%); padding: 28px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: var(--shadow-raised); }
-.login-card h1 { margin-bottom: 6px; }
-.login-card .primary { margin-top: 18px; }
+.login {
+	min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+	background: radial-gradient(circle at 15% 15%, var(--accent-soft), transparent 52%), var(--bg);
+}
+.login-shell {
+	width: min(920px, 100%); display: grid; grid-template-columns: 1.08fr 1fr;
+	background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+	box-shadow: var(--shadow-modal); overflow: hidden;
+}
+.login-brand {
+	padding: 36px 34px; background: linear-gradient(160deg, var(--surface-alt), var(--surface));
+	border-right: 1px solid var(--border); display: flex; flex-direction: column; justify-content: space-between; gap: 24px;
+}
+.brand-logo-box { display: inline-flex; width: fit-content; max-width: 100%; }
+.login-logo { width: 100%; max-width: 260px; height: auto; display: block; }
+.login-lead { margin: 14px 0 0; color: var(--text); font-size: 14.5px; line-height: 1.55; }
+.login-highlights { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; font-size: 13px; color: var(--muted); }
+.login-highlights li { position: relative; padding-left: 16px; }
+.login-highlights li::before {
+	content: ""; position: absolute; left: 0; top: 7px; width: 6px; height: 6px;
+	border-radius: 50%; background: var(--accent);
+}
+.login-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex: none; }
+.login-panel { padding: 36px 34px; display: flex; flex-direction: column; justify-content: center; }
+.login-panel h1 { margin-bottom: 6px; }
+.login-panel .primary { margin-top: 18px; }
+.secret-wrap { position: relative; display: flex; align-items: center; }
+.secret-wrap input { padding-right: 44px; }
+.secret-toggle {
+	position: absolute; right: 6px; display: inline-flex; align-items: center; justify-content: center;
+	width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px;
+	background: transparent; color: var(--muted);
+}
+.secret-toggle:hover { background: var(--surface-alt); color: var(--text); }
+.login-foot {
+	margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--border);
+	color: var(--muted); font-size: 12px;
+}
 
 /* ---------- Casca ---------- */
 .shell { min-height: 100vh; }
@@ -167,8 +203,9 @@ form > .primary, form > .secondary { margin-top: 14px; }
 	position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--sidebar); padding: 18px 12px 14px; overflow-y: auto;
 	display: flex; flex-direction: column; gap: 2px; background: var(--nav); border-right: 1px solid var(--border);
 }
-.brand { display: grid; gap: 2px; padding: 4px 10px 16px; }
-.brand strong { color: var(--heading); font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.brand { display: grid; gap: 6px; padding: 4px 10px 16px; }
+.sidebar-logo-wrap { display: inline-flex; width: fit-content; max-width: 100%; }
+.sidebar-logo { width: 100%; max-width: 168px; height: auto; display: block; }
 .brand-holder { color: var(--nav-muted); font-size: 12px; overflow-wrap: anywhere; }
 .nav-group { margin: 16px 10px 6px; color: var(--nav-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .nav-item {
@@ -304,6 +341,11 @@ td.nowrap { white-space: nowrap; }
 	.workspace { margin-left: 0; }
 	.topbar #menu { display: inline-flex; }
 	.settings { grid-template-columns: 1fr; }
+}
+@media (max-width: 860px) {
+	.login-shell { grid-template-columns: 1fr; }
+	.login-brand { border-right: 0; border-bottom: 1px solid var(--border); padding: 26px 22px; }
+	.login-panel { padding: 26px 22px; }
 }
 @media (max-width: 700px) {
 	:root { --gutter: 14px; --control: 42px; }

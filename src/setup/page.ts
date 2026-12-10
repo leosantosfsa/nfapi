@@ -9,6 +9,7 @@ import { VAULT_VERSION } from "../protocol";
 import { CHANGELOG } from "./changelog";
 
 export { SETUP_CSS } from "./estilo";
+export { INTERNF_LOGO_PNG } from "./logo";
 export { SETUP_JS } from "./script";
 
 const esc = (s: string) =>
@@ -40,6 +41,8 @@ const ICONES = {
 	atividade: icone('<path d="M8 6h12"/><path d="M8 12h12"/><path d="M8 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>'),
 	menu: icone('<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>'),
 	fechar: icone('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>'),
+	olho: icone('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
+	olhoFechado: icone('<path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13.2 13.2 0 0 1-4 4.8"/><path d="M6.6 6.6A13.5 13.5 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 4.9-1.2"/>'),
 };
 
 const PERIODOS = `<option value="mes">Este mês</option>
@@ -57,25 +60,53 @@ export const SETUP_HTML = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Cofre NFapi</title>
+<title>InterNF</title>
+<link rel="icon" type="image/png" href="/setup/logo.png">
 <link rel="stylesheet" href="/setup/app.css">
 </head>
 <body>
 
 <main id="login" class="login">
-	<div class="login-card">
-		<p class="eyebrow">Cofre NFapi</p>
-		<h1>Entrar no painel</h1>
-		<p class="muted">O certificado digital e as notas fiscais ficam aqui, na sua conta Cloudflare.</p>
-		<form id="login-form">
-			<div class="field">
-				<label for="secret">Segredo do cofre</label>
-				<input id="secret" type="password" autocomplete="off" required>
-				<p class="hint">É o <code>VAULT_SECRET</code> definido na instalação.</p>
+	<div class="login-shell">
+		<section class="login-brand" aria-label="Apresentação InterNF">
+			<div>
+				<div class="brand-logo-box">
+					<img src="/setup/logo.png" alt="InterNF — Soluções e Tecnologia" class="login-logo">
+				</div>
+				<p class="login-lead">Emissor próprio de NF-e, NFC-e e NFS-e com certificado digital A1 cifrado e comunicação direta ao governo.</p>
+				<ul class="login-highlights">
+					<li>Emissão e gestão de NF-e, NFC-e, NFS-e Nacional e CC-e</li>
+					<li>Certificado A1 cifrado com AES-GCM e transporte mTLS direto</li>
+					<li>Geração de DANFE, DANFCE, DANFSe v2.0, DACCE e exportação fiscal</li>
+				</ul>
 			</div>
-			<button type="submit" class="primary wide">Entrar</button>
-		</form>
-		<p id="login-error" class="alert" role="alert" hidden></p>
+			<p class="login-status">
+				<span class="status-dot" aria-hidden="true"></span>
+				<span id="login-health">Serviço ativo · v${VAULT_VERSION}</span>
+			</p>
+		</section>
+		<section class="login-panel" aria-label="Autenticação">
+			<p class="eyebrow">Acesso restrito</p>
+			<h1>Entrar no painel</h1>
+			<p class="muted">Informe o segredo mestre do cofre para gerenciar certificados, séries, chaves de API e documentos fiscais.</p>
+			<form id="login-form">
+				<div class="field">
+					<label for="secret">Segredo do cofre</label>
+					<div class="secret-wrap">
+						<input id="secret" type="password" autocomplete="off" required>
+						<button type="button" id="secret-toggle" class="secret-toggle" aria-label="Mostrar segredo" aria-pressed="false">
+							<span id="eye-open">${ICONES.olho}</span>
+							<span id="eye-closed" hidden>${ICONES.olhoFechado}</span>
+						</button>
+					</div>
+					<p id="caps-warning" class="hint tone-warn" hidden>Caps Lock está ativado.</p>
+					<p class="hint">É o <code>VAULT_SECRET</code> definido na instalação.</p>
+				</div>
+				<button type="submit" class="primary wide">Entrar no painel</button>
+			</form>
+			<p id="login-error" class="alert" role="alert" hidden></p>
+			<p class="login-foot">InterNF · Soluções e Tecnologia · Baseado em Cofre NFapi</p>
+		</section>
 	</div>
 </main>
 
@@ -84,7 +115,9 @@ export const SETUP_HTML = `<!doctype html>
 
 	<nav id="sidebar" class="sidebar" aria-label="Seções do painel">
 		<div class="brand">
-			<strong>Cofre NFapi</strong>
+			<div class="sidebar-logo-wrap">
+				<img src="/setup/logo.png" alt="InterNF" class="sidebar-logo">
+			</div>
 			<span id="brand-holder" class="brand-holder"></span>
 		</div>
 		<a class="nav-item" href="#visao-geral" data-nav="visao-geral">${ICONES.visao}<span>Visão geral</span></a>

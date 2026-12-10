@@ -72,10 +72,17 @@ describe("acesso", () => {
 		const setup = await app.request(`${ORIGIN}/setup`, {}, env);
 		expect(setup.status).toBe(200);
 		expect(setup.headers.get("content-security-policy")).toContain("script-src 'self'");
+		expect(setup.headers.get("content-security-policy")).toContain("img-src 'self' blob:");
 		const html = await setup.text();
-		expect(html).toContain("Cofre NFapi");
+		expect(html).toContain("InterNF");
+		expect(html).toContain("/setup/logo.png");
 		expect(html).toContain("Atualização");
 		expect((await app.request(`${ORIGIN}/setup/app.js`, {}, env)).headers.get("content-type")).toContain("javascript");
+
+		const logoRes = await app.request(`${ORIGIN}/setup/logo.png`, {}, env);
+		expect(logoRes.status).toBe(200);
+		expect(logoRes.headers.get("content-type")).toContain("image/png");
+		expect(Array.from(new Uint8Array(await logoRes.arrayBuffer()).slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
 	});
 
 	it("exige o segredo do cofre nas rotas de administração", async () => {

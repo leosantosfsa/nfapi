@@ -293,6 +293,9 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			expect((await fetch(`${baseUrl}/setup`)).status).toBe(200);
 			expect((await fetch(`${baseUrl}/setup/app.js`)).status).toBe(200);
 			expect((await fetch(`${baseUrl}/setup/app.css`)).status).toBe(200);
+			const logoRes = await fetch(`${baseUrl}/setup/logo.png`);
+			expect(logoRes.status).toBe(200);
+			expect(logoRes.headers.get("content-type")).toContain("image/png");
 
 			// Autenticação admin
 			expect((await fetch(`${baseUrl}/admin/status`)).status).toBe(401);

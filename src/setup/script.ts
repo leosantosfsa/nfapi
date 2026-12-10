@@ -1123,8 +1123,8 @@ export const SETUP_JS = String.raw`(function () {
 			if (a.getAttribute("data-nav") === nome) a.setAttribute("aria-current", "page");
 			else a.removeAttribute("aria-current");
 		});
-		$("crumb").textContent = "Cofre NFapi / " + TELAS[nome][0];
-		document.title = TELAS[nome][0] + " · Cofre NFapi";
+		$("crumb").textContent = "InterNF / " + TELAS[nome][0];
+		document.title = TELAS[nome][0] + " · InterNF";
 		if (!$("drawer").hidden) fecharDetalhe();
 		fecharMenu();
 		pintarAndamento();
@@ -1162,6 +1162,34 @@ export const SETUP_JS = String.raw`(function () {
 
 	// ---------- Entrada e saída ----------
 
+	function definirVisibilidadeSegredo(visivel) {
+		$("secret").type = visivel ? "text" : "password";
+		$("eye-open").hidden = visivel;
+		$("eye-closed").hidden = !visivel;
+		$("secret-toggle").setAttribute("aria-pressed", visivel ? "true" : "false");
+		$("secret-toggle").setAttribute("aria-label", visivel ? "Ocultar segredo" : "Mostrar segredo");
+	}
+
+	$("secret-toggle").addEventListener("click", function () {
+		definirVisibilidadeSegredo($("secret").type === "password");
+		$("secret").focus();
+	});
+
+	["keydown", "keyup"].forEach(function (evento) {
+		$("secret").addEventListener(evento, function (ev) {
+			$("caps-warning").hidden = !(ev.getModifierState && ev.getModifierState("CapsLock"));
+		});
+	});
+
+	fetch("/health").then(function (res) {
+		if (!res.ok) return null;
+		return res.json();
+	}).then(function (data) {
+		if (data && data.ok && data.version) {
+			$("login-health").textContent = "Serviço online · v" + data.version;
+		}
+	}).catch(function () {});
+
 	$("login-form").addEventListener("submit", async function (ev) {
 		ev.preventDefault();
 		secret = $("secret").value.trim();
@@ -1172,6 +1200,8 @@ export const SETUP_JS = String.raw`(function () {
 			paginaImplantacao = atualizacao ? atualizacao.implantacao : null;
 			if (atualizacao && atualizacao.andamento && atualizacao.andamento.situacao !== "concluida") vigiar();
 			$("secret").value = "";
+			definirVisibilidadeSegredo(false);
+			$("caps-warning").hidden = true;
 			$("vg-ambiente").value = state.allowProduction ? "producao" : "homologacao";
 			$("rl-ambiente").value = $("vg-ambiente").value;
 			$("login").hidden = true;
@@ -1187,9 +1217,11 @@ export const SETUP_JS = String.raw`(function () {
 	$("logout").addEventListener("click", function () {
 		secret = "";
 		state = null;
+		definirVisibilidadeSegredo(false);
+		$("caps-warning").hidden = true;
 		$("panel").hidden = true;
 		$("login").hidden = false;
-		document.title = "Cofre NFapi";
+		document.title = "InterNF";
 		$("secret").focus();
 	});
 
