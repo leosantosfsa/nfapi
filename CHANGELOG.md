@@ -4,20 +4,15 @@ Todas as mudanças relevantes deste projeto estão documentadas abaixo.
 
 ## [0.11.3] - 2026-12-10
 
-### InterNF, Ambiente Nacional (CA), Contabilidade (Fase 1), Reforma Tributária 2027 (Fase 2), Documentação da API e NFS-e NT 009 v1.02
+### InterNF, Cadeias CA, Relatórios Contábeis, Reforma Tributária 2027, Documentação /docs e NFS-e v1.02
 
 - **Identidade visual InterNF e nova tela de login:** adoção da marca **InterNF — Soluções e Tecnologia** com paleta laranja (claro/escuro), novo layout em duas colunas no `/setup` com status do serviço (`/health`) em tempo real, botão mostrar/ocultar segredo e indicador de Caps Lock.
 - **Cadeias CA do Ambiente Nacional (NF-e):** inclusão dos certificados intermediários/raízes `ISRG Root YR/YE` e `AC SERPRO AR46` no bundle ICP-Brasil (`container/ca/`), corrigindo o erro `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` na manifestação do destinatário e na distribuição de DF-e.
-- **Fase 1 Contábil (Relatórios, Planilha, Auditoria e Perfil Contador):**
-  - Separação de **Saídas** e **Entradas** nos relatórios (`/v1/relatorios/notas` e `#relatorios`), além da leitura de retenções federais na NFS-e e totais de IBS, CBS e Imposto Seletivo (IS) na NF-e e NFS-e.
-  - Novas abas analíticas de itens e tributação na planilha `.xlsx` de exportação.
-  - Auditoria automática de quebras/lacunas de numeração por modelo e série.
-  - Perfil **Contador (somente leitura)** via `ACCOUNTANT_SECRET` ou senha cifrada cadastrada pelo administrador no painel.
-- **Fase 2 Reforma Tributária 2027 (NF-e/NFC-e RTC, Pagamento NT 2024.002 e NFS-e NT 009):**
-  - NF-e e NFC-e: suporte a **Nota de Crédito** (`finNFe=5`, `tipoNotaCredito`) e **Nota de Débito** (`finNFe=6`, `tipoNotaDebito`), `municipioFatoGeradorIbs` (`<cMunFGIBS>`), `<vNFTot>` e campos de pagamento NT 2024.002 (`dataPagamento`, `transacional`, `cartao.cnpjRecebedor`, `cartao.idTerminal`).
-  - NFS-e Padrão Nacional: suporte a `finalidade` (`finNFSe`), `chaveRejeitada` (`chNFSeRej`), `substituicao` (`<subst>`), grupo `<IBSCBS>` na DPS e **Cancelamento por Substituição (`e105102`)** via `POST /v1/nfse/:id/cancelar-substituicao`.
+- **Relatórios contábeis e planilha analítica:** separação de **Saídas** e **Entradas** nos relatórios (`/v1/relatorios/notas` e `#relatorios`), leitura de retenções federais na NFS-e, totais de IBS, CBS e Imposto Seletivo (IS) na NF-e e NFS-e e novas abas analíticas de itens e tributação na planilha `.xlsx` de exportação.
+- **Auditoria de numeração e perfil Contador:** auditoria automática de quebras/lacunas de numeração por modelo e série e criação do perfil **Contador (somente leitura)** via `ACCOUNTANT_SECRET` ou senha cifrada cadastrada pelo administrador no painel.
+- **Reforma Tributária 2027 na NF-e/NFC-e e pagamentos (NT 2025.002-RTC e NT 2024.002):** suporte a **Nota de Crédito** (`finNFe=5`, `tipoNotaCredito`) e **Nota de Débito** (`finNFe=6`, `tipoNotaDebito`), `municipioFatoGeradorIbs` (`<cMunFGIBS>`), `<vNFTot>` e campos de pagamento NT 2024.002 (`dataPagamento`, `transacional`, `cartao.cnpjRecebedor`, `cartao.idTerminal`).
+- **NFS-e Padrão Nacional (NT 009 `v1.02`, IBSCBS e substituição `e105102`):** atualização dos XSDs de Produção Restrita (`20261208`) e emissão dinâmica de `versao="1.02"` em homologação (resolvendo a rejeição `E1235` em `TVerNFSe`), além de suporte a `finalidade`, `chaveRejeitada`, `substituicao`, grupo `<IBSCBS>` e **Cancelamento por Substituição** (`POST /v1/nfse/:id/cancelar-substituicao`).
 - **Documentação interativa da API (`/docs` e `#documentacao`):** central 100% local (compatível com CSP `script-src 'self'`, sem CDN), alimentada em tempo real por `GET /v1/openapi.json`, com guia rápido, busca e filtro por tag, explorador de schemas, snippets copiáveis (`cURL`, `JavaScript`, `Python`, `PHP`, `C#`), playground **Testar na hora**, tabela de códigos de erro e exportação de **Collection Postman v2.1** e `openapi.json`.
-- **NFS-e Padrão Nacional NT 009 `v1.02` em Produção Restrita (`homologacao`):** atualização dos XSDs oficiais (`20261208`) e emissão dinâmica de `versao="1.02"` em homologação (mantendo `1.01` em produção) na DPS e nos eventos `e101101` e `e105102`, resolvendo a rejeição `E1235` em `TVerNFSe`.
 
 ## [0.11.2-1] - 2026-12-01
 
