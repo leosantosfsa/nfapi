@@ -8,6 +8,7 @@
 
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import { registrarApiBackup } from "./api-backup";
 import { registrarApiDanfe } from "./api-danfe";
 import { registrarApiNfe } from "./api-nfe";
 import { cancelarPeloPainel, registrarApiNfse } from "./api-nfse";
@@ -15,6 +16,7 @@ import { registrarApiPainel } from "./api-painel";
 import { registrarApiRecebidas } from "./api-recebidas";
 import { registrarApiRelatorios } from "./api-relatorios";
 import { registrarAtualizacao } from "./atualizacao";
+import type { BackupStore } from "./backup";
 import { hashContadorSecret, isAdminSecret, secretIsStrong, verifyContadorSecret } from "./crypto";
 import { PfxError, parsePfx } from "./pfx";
 import { VAULT_VERSION } from "./protocol";
@@ -31,6 +33,7 @@ export interface AppEnv {
 	SELF_HOSTED?: boolean;
 	UPDATE_REPO?: string;
 	UPDATE_REF?: string;
+	BACKUP_STORE?: BackupStore;
 	/** Identificação da versão publicada no Cloudflare: muda a cada build, mesmo sem mudar a versão do cofre. */
 	CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string };
 }
@@ -316,6 +319,7 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 	});
 
 	registrarAtualizacao(app, callFetch);
+	registrarApiBackup(app);
 	registrarApiNfse(app, makeTransport);
 	registrarApiNfe(app, makeTransport, callFetch);
 	registrarApiDanfe(app);

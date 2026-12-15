@@ -950,6 +950,55 @@ export const SETUP_JS = String.raw`(function () {
 		$("contador-remover").hidden = data.origem !== "painel";
 	}
 
+	async function renderBackupsAutomaticos() {
+		var box = $("backup-auto-box");
+		if (!box) return;
+		try {
+			var data = await api("GET", "/admin/backup/automaticos");
+			box.hidden = !data.suportado;
+			if (!data.suportado) return;
+			$("backup-auto-status").textContent = data.ativo
+				? "Rotina diária ativa · retenção configurada para " + plural(data.retencaoDias, "dia", "dias") + "."
+				: "Rotina diária inativa. Defina BACKUP_PASSWORD (mínimo 12 caracteres) nas variáveis de ambiente para ativar backups automáticos diários.";
+			$("backup-auto-status").className = data.ativo ? "small tone-ok" : "small muted";
+			$("backup-auto-run").hidden = !data.ativo;
+			var lista = $("backup-auto-list");
+			clear(lista);
+			if (!data.arquivos || !data.arquivos.length) {
+				lista.appendChild(el("li", { class: "muted small", text: "Nenhum arquivo salvo na pasta de backups do servidor." }));
+				return;
+			}
+			data.arquivos.forEach(function (arq) {
+				var kb = Math.max(1, Math.round(arq.tamanho / 1024));
+				var baixar = el("button", { type: "button", class: "secondary small-button", text: "Baixar" });
+				baixar.addEventListener("click", function () {
+					busy(baixar, function () {
+						return baixarDe("/admin/backup/automaticos/" + encodeURIComponent(arq.nome), arq.nome);
+					}).catch(function (err) { message("backup-auto-message", err.message, "error"); });
+				});
+				var apagar = el("button", { type: "button", class: "danger small-button", text: "Excluir" });
+				apagar.addEventListener("click", async function () {
+					if (!confirm("Excluir o backup " + arq.nome + " do servidor?")) return;
+					try {
+						await busy(apagar, function () { return api("DELETE", "/admin/backup/automaticos/" + encodeURIComponent(arq.nome)); });
+						await renderBackupsAutomaticos();
+					} catch (err) {
+						message("backup-auto-message", err.message, "error");
+					}
+				});
+				lista.appendChild(el("li", {}, [
+					el("div", {}, [
+						el("strong", { class: "mono", text: arq.nome }),
+						el("span", { class: "detail", text: date(arq.criadoEm) + " · " + kb + " KB" + (arq.automatico ? " · automático" : " · manual") })
+					]),
+					el("div", { class: "acts" }, [baixar, apagar])
+				]));
+			});
+		} catch (err) {
+			box.hidden = true;
+		}
+	}
+
 	async function renderConfiguracao() {
 		renderCertificate();
 		renderEnvironment();
@@ -957,6 +1006,7 @@ export const SETUP_JS = String.raw`(function () {
 		await renderLogo();
 		await renderDistribuicao();
 		await renderContador();
+		await renderBackupsAutomaticos();
 		// O formulário abre no ambiente que já está configurado.
 		var ha = function (ambiente) { return distribuicoes.some(function (d) { return d.ambiente === ambiente; }); };
 		if (!ha($("dfe-ambiente").value) && distribuicoes[0]) {
@@ -1529,6 +1579,126 @@ export const SETUP_JS = String.raw`(function () {
 			message("contador-message", err.message, "error");
 		}
 	});
+
+	// ---------- Backup e Restauração ----------
+
+	var backupPendente = null;
+
+	$("backup-gerar-senha").addEventListener("click", function () {
+		var alfa = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+		var bytes = new Uint8Array(20);
+		crypto.getRandomValues(bytes);
+		var s = "";
+		for (var i = 0; i < bytes.length; i++) s += alfa[bytes[i] % alfa.length];
+		$("backup-export-senha").value = s;
+		$("backup-export-senha").focus();
+	});
+
+	$("backup-export-form").addEventListener("submit", async function (ev) {
+		ev.preventDefault();
+		var senha = $("backup-export-senha").value.trim();
+		if (senha.length < 12) return message("backup-export-message", "Informe uma senha com no mínimo 12 caracteres.", "error");
+		message("backup-export-message", "Gerando e criptografando backup…");
+		try {
+			await busy(ev.submitter, async function () {
+				var res = await fetch("/admin/backup", {
+					method: "POST",
+					headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+					body: JSON.stringify({ senha: senha, incluirDiario: $("backup-incluir-diario").checked })
+				});
+				if (!res.ok) {
+					var errJson = await res.json().catch(function () { return null; });
+					throw new Error((errJson && errJson.error && errJson.error.message) || ("Erro HTTP " + res.status));
+				}
+				var disp = res.headers.get("content-disposition") || "";
+				var m = disp.match(/filename="([^"]+)"/);
+				var nome = m ? m[1] : ("internf-backup-" + isoDia(new Date()) + ".internf");
+				var blob = await res.blob();
+				var url = URL.createObjectURL(blob);
+				var a = el("a", { href: url, download: nome });
+				document.body.appendChild(a);
+				a.click();
+				a.remove();
+				setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+				message("backup-export-message", "Backup baixado (" + Math.max(1, Math.round(blob.size / 1024)) + " KB). Guarde a senha em local seguro.", "ok");
+			});
+		} catch (err) {
+			message("backup-export-message", err.message, "error");
+		}
+	});
+
+	$("backup-validate-form").addEventListener("submit", async function (ev) {
+		ev.preventDefault();
+		var arquivo = $("backup-file").files[0];
+		var senha = $("backup-restore-senha").value;
+		if (!arquivo) return message("backup-restore-message", "Selecione o arquivo de backup (.internf).", "error");
+		if (!senha || senha.trim().length < 12) return message("backup-restore-message", "Informe a senha do arquivo de backup.", "error");
+		backupPendente = null;
+		$("backup-preview").hidden = true;
+		message("backup-restore-message", "Validando integridade e criptografia do backup…");
+		try {
+			var fd = new FormData();
+			fd.append("arquivo", arquivo);
+			fd.append("senha", senha);
+			var data = await busy(ev.submitter, function () { return api("POST", "/admin/backup/validar", fd); });
+			var r = data.resumo;
+			backupPendente = { arquivo: arquivo, senha: senha };
+			var metaBox = $("backup-preview-meta");
+			clear(metaBox);
+			metaBox.appendChild(dados([
+				["Gerado em", date(r.geradoEm)],
+				["Versão de origem", "v" + r.versaoSistema],
+				["Certificado", r.certificado ? (r.certificado.titular + " (" + documento(r.certificado.documento.id) + ")") : "Nenhum"],
+				["Notas emitidas", String(r.contagens.emitidas)],
+				["Notas recebidas", String(r.contagens.recebidas)],
+				["Séries / Chaves API", r.contagens.series + " séries · " + r.contagens.chavesApi + " chaves"],
+				["Arquivos (XML/logo)", String(r.contagens.arquivos)]
+			]));
+			$("backup-confirm").value = "";
+			$("backup-preview").hidden = false;
+			message("backup-restore-message", "Backup íntegro e pronto para restauração.", "ok");
+		} catch (err) {
+			message("backup-restore-message", err.message, "error");
+		}
+	});
+
+	$("backup-apply").addEventListener("click", async function (ev) {
+		if (!backupPendente) return message("backup-restore-message", "Valide o arquivo de backup antes de restaurar.", "error");
+		if ($("backup-confirm").value.trim() !== "RESTAURAR") {
+			$("backup-confirm").focus();
+			return message("backup-restore-message", "Digite RESTAURAR em maiúsculas para confirmar.", "error");
+		}
+		if (!confirm("Substituir todos os dados atuais do cofre pelos deste backup? Essa ação não pode ser desfeita.")) return;
+		message("backup-restore-message", "Restaurando banco de dados e arquivos…");
+		try {
+			var fd = new FormData();
+			fd.append("arquivo", backupPendente.arquivo);
+			fd.append("senha", backupPendente.senha);
+			fd.append("confirmacao", "RESTAURAR");
+			var data = await busy(ev.currentTarget, function () { return api("POST", "/admin/backup/restaurar", fd); });
+			backupPendente = null;
+			$("backup-preview").hidden = true;
+			$("backup-validate-form").reset();
+			$("backup-confirm").value = "";
+			await refresh();
+			message("backup-restore-message", "Sistema restaurado com sucesso (" + plural(data.resumo.contagens.arquivos, "arquivo", "arquivos") + ").", "ok");
+		} catch (err) {
+			message("backup-restore-message", err.message, "error");
+		}
+	});
+
+	if ($("backup-auto-run")) {
+		$("backup-auto-run").addEventListener("click", async function (ev) {
+			message("backup-auto-message", "Gerando backup no servidor…");
+			try {
+				var r = await busy(ev.currentTarget, function () { return api("POST", "/admin/backup/automaticos/executar"); });
+				message("backup-auto-message", "Backup criado: " + r.arquivo.nome + ".", "ok");
+				await renderBackupsAutomaticos();
+			} catch (err) {
+				message("backup-auto-message", err.message, "error");
+			}
+		});
+	}
 
 	// ---------- Chaves e atualização ----------
 

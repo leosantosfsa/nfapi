@@ -10,6 +10,7 @@ import { executarAgendado } from "../agendador";
 import { type AppEnv, createApp } from "../app";
 import { secretIsStrong } from "../crypto";
 import { VAULT_VERSION } from "../protocol";
+import { createFsBackupStore } from "./backup-fs";
 import { type SqliteD1Handle, openSqliteD1 } from "./d1-sqlite";
 import { NodeMtlsTransport } from "./mtls-transport";
 import { createFsR2Bucket } from "./r2-fs";
@@ -28,6 +29,9 @@ export interface NodeVaultOptions {
 	trustProxy?: boolean;
 	updateRepo?: string;
 	updateRef?: string;
+	backupsDir?: string;
+	backupPassword?: string;
+	backupRetentionDays?: number;
 }
 
 export interface NodeServerOptions extends NodeVaultOptions {
@@ -117,6 +121,10 @@ export function createNodeVault(options: NodeVaultOptions = {}): NodeVaultInstan
 	const docsDir = options.docsDir ?? process.env.DOCS_DIR ?? path.join(dataDir, "docs");
 	const migrationsDir = path.resolve(options.migrationsDir ?? process.env.MIGRATIONS_DIR ?? "migrations");
 	const caDir = path.resolve(options.caDir ?? process.env.CA_DIR ?? path.join("container", "ca"));
+	const backupsDir = path.resolve(options.backupsDir ?? process.env.BACKUPS_DIR ?? path.join(dataDir, "backups"));
+	const backupPassword = options.backupPassword ?? process.env.BACKUP_PASSWORD;
+	const rawRetention = options.backupRetentionDays ?? (process.env.BACKUP_RETENTION_DAYS !== undefined ? Number(process.env.BACKUP_RETENTION_DAYS) : 7);
+	const backupRetentionDays = Number.isFinite(rawRetention) && rawRetention >= 1 ? Math.trunc(rawRetention) : 7;
 	const vaultSecret = options.vaultSecret ?? process.env.VAULT_SECRET ?? "";
 	const accountantSecret = options.accountantSecret ?? process.env.ACCOUNTANT_SECRET;
 	const publicUrl = options.publicUrl ?? process.env.PUBLIC_URL;
@@ -144,6 +152,13 @@ export function createNodeVault(options: NodeVaultOptions = {}): NodeVaultInstan
 		UPDATE_REPO: options.updateRepo ?? process.env.NFAPI_UPDATE_REPO,
 		UPDATE_REF: options.updateRef ?? process.env.NFAPI_UPDATE_REF,
 	};
+	const backupStore = createFsBackupStore({
+		backupsDir,
+		password: backupPassword,
+		retentionDays: backupRetentionDays,
+		getEnv: () => env,
+	});
+	env.BACKUP_STORE = backupStore;
 
 	const app = createApp(() => transport);
 
@@ -155,6 +170,11 @@ export function createNodeVault(options: NodeVaultOptions = {}): NodeVaultInstan
 			await executarAgendado(env, transport);
 		} catch (err) {
 			console.error("erro no agendador periódico:", err instanceof Error ? err.message : err);
+		}
+		try {
+			await backupStore.executarDiarioSeNecessario();
+		} catch (err) {
+			console.error("erro no backup automático diário:", err instanceof Error ? err.message : err);
 		} finally {
 			scheduledRunning = false;
 		}

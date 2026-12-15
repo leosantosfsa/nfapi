@@ -10,6 +10,7 @@ import { applyMigrations, openSqliteD1 } from "../src/node/d1-sqlite";
 import { NodeMtlsTransport } from "../src/node/mtls-transport";
 import { createFsR2Bucket } from "../src/node/r2-fs";
 import { normalizeRequestOrigin, startNodeServer } from "../src/node/server";
+import { inspecionarBackup } from "../src/backup";
 import { DOCS_JS, SETUP_JS } from "../src/setup/page";
 import { TransportError } from "../src/transport";
 import { crc32 } from "../src/zip";
@@ -393,4 +394,75 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 		expect(SETUP_JS).not.toContain("innerHTML");
 		expect(DOCS_JS).not.toContain("innerHTML");
 	});
+
+	it("gera backup automático diário no Node.js com rotação de retenção e download via API admin", async () => {
+		const dataDir = makeTempDir("nfapi-bkp-");
+		const backupsDir = path.join(dataDir, "backups");
+		const senhaBackup = "BackupDiarioNode2026!";
+		const handle = await startNodeServer({
+			port: 0,
+			hostname: "127.0.0.1",
+			dataDir,
+			backupsDir,
+			backupPassword: senhaBackup,
+			backupRetentionDays: 3,
+			migrationsDir: MIGRATIONS_DIR,
+			caDir: path.join(ROOT, "container/ca"),
+			vaultSecret: SECRET,
+			cronIntervalMs: 0,
+		});
+
+		try {
+			// Cria um arquivo antigo que deve ser removido pela política de retenção de 3 dias
+			fs.mkdirSync(backupsDir, { recursive: true });
+			const antigoPath = path.join(backupsDir, "internf-backup-2020-01-01-auto.internf");
+			fs.writeFileSync(antigoPath, "velho");
+			const dezDiasAtras = new Date(Date.now() - 10 * 86_400_000);
+			fs.utimesSync(antigoPath, dezDiasAtras, dezDiasAtras);
+
+			// Dispara rotina agendada (gera o backup automático do dia e poda antigos)
+			await handle.runScheduled();
+			expect(fs.existsSync(antigoPath)).toBe(false);
+
+			// Segunda chamada no mesmo dia não duplica o backup automático
+			const antes = fs.readdirSync(backupsDir);
+			await handle.runScheduled();
+			const depois = fs.readdirSync(backupsDir);
+			expect(depois).toEqual(antes);
+			expect(depois.length).toBe(1);
+
+			const baseUrl = `http://127.0.0.1:${handle.port}`;
+			const adminHeaders = { authorization: `Bearer ${SECRET}` };
+
+			// Lista pela API admin, baixa e valida conteúdo criptografado
+			const listRes = await fetch(`${baseUrl}/admin/backup/automaticos`, { headers: adminHeaders });
+			expect(listRes.status).toBe(200);
+			const listJson = (await listRes.json()) as {
+				suportado: boolean;
+				ativo: boolean;
+				retencaoDias: number;
+				arquivos: { nome: string; automatico: boolean }[];
+			};
+			expect(listJson.suportado).toBe(true);
+			expect(listJson.ativo).toBe(true);
+			expect(listJson.retencaoDias).toBe(3);
+			expect(listJson.arquivos.length).toBe(1);
+			const nome = listJson.arquivos[0]!.nome;
+			expect(listJson.arquivos[0]!.automatico).toBe(true);
+
+			const downRes = await fetch(`${baseUrl}/admin/backup/automaticos/${encodeURIComponent(nome)}`, {
+				headers: adminHeaders,
+			});
+			expect(downRes.status).toBe(200);
+			const resumo = await inspecionarBackup(new Uint8Array(await downRes.arrayBuffer()), senhaBackup);
+			expect(resumo.versaoSistema).toBe("0.11.3");
+
+			// Bloqueia path traversal e remove arquivo válido
+			expect((await fetch(`${baseUrl}/admin/backup/automaticos/..%2Fnfapi.sqlite`, { headers: adminHeaders })).status).toBe(404);
+			expect((await fetch(`${baseUrl}/admin/backup/automaticos/${encodeURIComponent(nome)}`, { method: "DELETE", headers: adminHeaders })).status).toBe(200);
+			expect(fs.readdirSync(backupsDir)).toEqual([]);
+		} finally {
+			await handle.closeServer();
+		}
+	}, 15000);
 });

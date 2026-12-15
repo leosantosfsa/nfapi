@@ -548,6 +548,63 @@ export const SETUP_HTML = `<!doctype html>
 						</form>
 						<p id="contador-message" role="status"></p>
 					</section>
+
+					<section class="card wide" id="backup-card">
+						<h2>Backup e Restauração</h2>
+						<p>Exporte todo o sistema (certificado A1, séries, chaves de API, notas emitidas e recebidas, XMLs, logotipo e auditoria) em um arquivo <code>.internf</code> criptografado com AES-256-GCM, portátil mesmo para outro <code>VAULT_SECRET</code>.</p>
+						<div class="checks">
+							<div class="inline-form">
+								<h3>Gerar e baixar backup</h3>
+								<form id="backup-export-form">
+									<div class="field">
+										<label for="backup-export-senha">Senha do arquivo de backup (mínimo 12 caracteres)</label>
+										<input id="backup-export-senha" type="text" autocomplete="off" minlength="12" placeholder="Defina ou gere uma senha forte" required>
+									</div>
+									<label class="check"><input type="checkbox" id="backup-incluir-diario"> Incluir diário técnico das transmissões (<code>journal/</code>)</label>
+									<div class="row">
+										<button type="submit" class="primary">Baixar backup (.internf)</button>
+										<button type="button" id="backup-gerar-senha" class="secondary">Gerar senha</button>
+									</div>
+								</form>
+								<p id="backup-export-message" role="status"></p>
+							</div>
+							<div class="inline-form">
+								<h3>Restaurar de um backup</h3>
+								<form id="backup-validate-form">
+									<div class="field">
+										<label for="backup-file">Arquivo de backup (.internf)</label>
+										<input id="backup-file" type="file" accept=".internf" required>
+									</div>
+									<div class="field">
+										<label for="backup-restore-senha">Senha do arquivo de backup</label>
+										<input id="backup-restore-senha" type="password" autocomplete="off" minlength="12" required>
+									</div>
+									<button type="submit" class="secondary">Validar e pré-visualizar</button>
+								</form>
+								<p id="backup-restore-message" role="status"></p>
+								<div id="backup-preview" class="inline-form" hidden>
+									<dl id="backup-preview-meta"></dl>
+									<p class="notice warning">A restauração substitui os dados e documentos atuais do cofre pelos do arquivo selecionado.</p>
+									<div class="field">
+										<label for="backup-confirm">Digite <code>RESTAURAR</code> para confirmar</label>
+										<input id="backup-confirm" type="text" autocomplete="off" placeholder="RESTAURAR">
+									</div>
+									<div class="row">
+										<button type="button" id="backup-apply" class="danger">Restaurar sistema agora</button>
+									</div>
+								</div>
+							</div>
+						</div>
+						<div id="backup-auto-box" class="inline-form" hidden>
+							<div class="card-head">
+								<h3>Backups automáticos no servidor</h3>
+								<button type="button" id="backup-auto-run" class="secondary small-button">Executar backup agora</button>
+							</div>
+							<p id="backup-auto-status" class="small"></p>
+							<p id="backup-auto-message" role="status"></p>
+							<ul id="backup-auto-list" class="results"></ul>
+						</div>
+					</section>
 				</div>
 			</section>
 
