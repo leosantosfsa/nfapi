@@ -999,7 +999,40 @@ export const SETUP_JS = String.raw`(function () {
 		}
 	}
 
+	var cfgAbaAtiva = "geral";
+	var cfgTabs = Array.prototype.slice.call(document.querySelectorAll(".cfg-tab"));
+	function selecionarAbaConfig(aba) {
+		var valida = cfgTabs.some(function (t) { return t.getAttribute("data-cfg-tab") === aba; });
+		cfgAbaAtiva = valida ? aba : "geral";
+		cfgTabs.forEach(function (t) {
+			var ativa = t.getAttribute("data-cfg-tab") === cfgAbaAtiva;
+			t.setAttribute("aria-selected", ativa ? "true" : "false");
+			t.setAttribute("tabindex", ativa ? "0" : "-1");
+			if (ativa && t.scrollIntoView) t.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+		});
+		document.querySelectorAll(".cfg-panel").forEach(function (p) {
+			p.hidden = p.getAttribute("data-cfg-panel") !== cfgAbaAtiva;
+		});
+	}
+	cfgTabs.forEach(function (btn, idx) {
+		btn.addEventListener("click", function () {
+			selecionarAbaConfig(btn.getAttribute("data-cfg-tab"));
+		});
+		btn.addEventListener("keydown", function (ev) {
+			var alvo = -1;
+			if (ev.key === "ArrowRight") alvo = (idx + 1) % cfgTabs.length;
+			else if (ev.key === "ArrowLeft") alvo = (idx - 1 + cfgTabs.length) % cfgTabs.length;
+			else if (ev.key === "Home") alvo = 0;
+			else if (ev.key === "End") alvo = cfgTabs.length - 1;
+			if (alvo < 0) return;
+			ev.preventDefault();
+			selecionarAbaConfig(cfgTabs[alvo].getAttribute("data-cfg-tab"));
+			cfgTabs[alvo].focus();
+		});
+	});
+
 	async function renderConfiguracao() {
+		selecionarAbaConfig(cfgAbaAtiva);
 		renderCertificate();
 		renderEnvironment();
 		await renderSeries();

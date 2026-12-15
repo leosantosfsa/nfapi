@@ -80,6 +80,8 @@ describe("acesso", () => {
 		expect(html).toContain('href="#documentacao"');
 		expect(html).toContain("bottom-nav");
 		expect(html).toContain("theme-toggle");
+		expect(html).toContain("cfg-tabs");
+		expect(html).toContain('data-cfg-tab="backup"');
 		expect(html).toContain("Atualização");
 		expect((await app.request(`${ORIGIN}/setup/app.js`, {}, env)).headers.get("content-type")).toContain("javascript");
 

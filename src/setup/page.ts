@@ -47,6 +47,11 @@ const ICONES = {
 	olhoFechado: icone('<path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13.2 13.2 0 0 1-4 4.8"/><path d="M6.6 6.6A13.5 13.5 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 4.9-1.2"/>'),
 	sol: icone('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'),
 	lua: icone('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
+	escudo: icone('<path d="M12 3 5 6v6c0 5 3.5 8.5 7 9.5 3.5-1 7-4.5 7-9.5V6l-7-3Z"/>'),
+	etiqueta: icone('<path d="M12 2H6a2 2 0 0 0-2 2v6l9.5 9.5a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8L12 2Z"/><circle cx="8.5" cy="8.5" r="1.5"/>'),
+	nuvem: icone('<path d="M6.5 19h11a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6-1.5A3.5 3.5 0 0 0 6.5 19Z"/>'),
+	usuario: icone('<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>'),
+	backup: icone('<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 16V4"/>'),
 };
 
 const PERIODOS = `<option value="mes">Este mês</option>
@@ -438,173 +443,198 @@ export const SETUP_HTML = `<!doctype html>
 				<div class="heading">
 					<div>
 						<h1>Configuração</h1>
-						<p class="muted">O certificado, o ambiente, as séries e a consulta das notas recebidas.</p>
+						<p class="muted">Gerencie certificado digital, emissão, DF-e, acessos e backup em categorias organizadas.</p>
 					</div>
 				</div>
-				<div class="settings">
-					<section class="card">
-						<h2>Certificado digital A1</h2>
-						<div id="cert-status"></div>
-						<form id="cert-form">
-							<div class="field"><label for="pfx">Arquivo do certificado (.pfx ou .p12)</label>
-								<input id="pfx" type="file" accept=".pfx,.p12" required></div>
-							<div class="field"><label for="pfx-password">Senha do certificado</label>
-								<input id="pfx-password" type="password" autocomplete="off" required></div>
-							<div class="row">
-								<button type="submit" class="primary">Instalar certificado</button>
-								<button type="button" id="cert-remove" class="danger" hidden>Remover</button>
-							</div>
-						</form>
-						<p class="hint">O arquivo é lido por este cofre, cifrado e gravado no seu banco D1. A senha não é guardada.</p>
-						<p id="cert-message" role="status"></p>
-					</section>
 
-					<section class="card">
-						<h2>Ambiente</h2>
-						<p id="env-status"></p>
-						<button type="button" id="env-toggle" class="secondary"></button>
-						<p class="hint">Enquanto a produção estiver bloqueada, o cofre recusa assinar qualquer documento com valor fiscal.</p>
-						<h2 class="spaced">Teste de conexão</h2>
-						<p>Consulta o status dos serviços de <strong>homologação</strong> com o certificado instalado. Nenhuma nota é emitida.</p>
-						<button type="button" id="selftest" class="secondary">Testar conexão com o governo</button>
-						<ul id="selftest-results" class="results"></ul>
-					</section>
+				<div class="cfg-tabs" role="tablist" aria-label="Categorias de configuração">
+					<button type="button" class="cfg-tab" role="tab" id="cfg-tab-geral" data-cfg-tab="geral" aria-selected="true" aria-controls="cfg-panel-geral">${ICONES.escudo}<span>Certificado e Ambiente</span></button>
+					<button type="button" class="cfg-tab" role="tab" id="cfg-tab-emissao" data-cfg-tab="emissao" aria-selected="false" aria-controls="cfg-panel-emissao" tabindex="-1">${ICONES.etiqueta}<span>Emissão e Logotipo</span></button>
+					<button type="button" class="cfg-tab" role="tab" id="cfg-tab-dfe" data-cfg-tab="dfe" aria-selected="false" aria-controls="cfg-panel-dfe" tabindex="-1">${ICONES.nuvem}<span>Notas Recebidas (DF-e)</span></button>
+					<button type="button" class="cfg-tab" role="tab" id="cfg-tab-acessos" data-cfg-tab="acessos" aria-selected="false" aria-controls="cfg-panel-acessos" tabindex="-1">${ICONES.usuario}<span>Acessos</span></button>
+					<button type="button" class="cfg-tab" role="tab" id="cfg-tab-backup" data-cfg-tab="backup" aria-selected="false" aria-controls="cfg-panel-backup" tabindex="-1">${ICONES.backup}<span>Backup e Restauração</span></button>
+				</div>
 
-					<section class="card">
-						<h2>Séries de NF-e e NFC-e</h2>
-						<p>A NF-e e a NFC-e só são emitidas em séries cadastradas aqui. O cofre numera cada série em sequência; se a empresa já emitiu por outro sistema, informe o número da próxima nota.</p>
-						<ul id="series" class="results"></ul>
-						<p id="series-empty" class="muted small" hidden>Nenhuma série cadastrada. A NFS-e não precisa de cadastro.</p>
-						<form id="serie-form">
-							<div class="grid">
-								<div class="field"><label for="serie-modelo">Documento</label>
-									<select id="serie-modelo"><option value="nfe">NF-e (modelo 55)</option><option value="nfce">NFC-e (modelo 65)</option></select></div>
-								<div class="field"><label for="serie-ambiente">Ambiente</label>
-									<select id="serie-ambiente"><option value="homologacao">Homologação</option><option value="producao">Produção</option></select></div>
-								<div class="field"><label for="serie-numero">Série (0 a 889)</label>
-									<input id="serie-numero" type="text" inputmode="numeric" maxlength="3" value="1" required></div>
-								<div class="field"><label for="serie-proximo">Próxima nota</label>
-									<input id="serie-proximo" type="text" inputmode="numeric" maxlength="9" placeholder="1"></div>
-							</div>
-							<div class="field"><label for="serie-descricao">Descrição (ex.: Caixa 1)</label>
-								<input id="serie-descricao" type="text" maxlength="60"></div>
-							<button type="submit" class="primary">Salvar série</button>
-						</form>
-						<p id="series-message" role="status"></p>
-					</section>
+				<div class="cfg-panel" role="tabpanel" id="cfg-panel-geral" data-cfg-panel="geral" aria-labelledby="cfg-tab-geral">
+					<div class="settings">
+						<section class="card">
+							<h2>Certificado digital A1</h2>
+							<div id="cert-status"></div>
+							<form id="cert-form">
+								<div class="field"><label for="pfx">Arquivo do certificado (.pfx ou .p12)</label>
+									<input id="pfx" type="file" accept=".pfx,.p12" required></div>
+								<div class="field"><label for="pfx-password">Senha do certificado</label>
+									<input id="pfx-password" type="password" autocomplete="off" required></div>
+								<div class="row">
+									<button type="submit" class="primary">Instalar certificado</button>
+									<button type="button" id="cert-remove" class="danger" hidden>Remover</button>
+								</div>
+							</form>
+							<p class="hint">O arquivo é lido por este cofre, cifrado e gravado no banco. A senha não é guardada.</p>
+							<p id="cert-message" role="status"></p>
+						</section>
 
-					<section class="card">
-						<h2>Logotipo</h2>
-						<p>Sai no DANFE da NF-e e no DANFE NFC-e que o cofre gera em PDF. Envie uma imagem PNG ou JPEG de até 300 KB.</p>
-						<p id="logo-empty" class="muted small" hidden>Nenhum logotipo cadastrado: os documentos saem sem imagem.</p>
-						<img id="logo-preview" class="logo" alt="Logotipo cadastrado" hidden>
-						<form id="logo-form">
-							<div class="field"><label for="logo-file">Imagem</label>
-								<input id="logo-file" type="file" accept="image/png,image/jpeg" required></div>
-							<div class="row">
-								<button type="submit" class="primary">Enviar logotipo</button>
-								<button type="button" id="logo-remove" class="danger" hidden>Remover logotipo</button>
-							</div>
-						</form>
-						<p id="logo-message" role="status"></p>
-					</section>
+						<section class="card">
+							<h2>Ambiente</h2>
+							<p id="env-status"></p>
+							<button type="button" id="env-toggle" class="secondary"></button>
+							<p class="hint">Enquanto a produção estiver bloqueada, o cofre recusa assinar qualquer documento com valor fiscal.</p>
+							<h2 class="spaced">Teste de conexão</h2>
+							<p>Consulta o status dos serviços de <strong>homologação</strong> com o certificado instalado. Nenhuma nota é emitida.</p>
+							<button type="button" id="selftest" class="secondary">Testar conexão com o governo</button>
+							<ul id="selftest-results" class="results"></ul>
+						</section>
+					</div>
+				</div>
 
-					<section class="card wide">
-						<h2>Consulta das notas recebidas</h2>
-						<p>O cofre baixa do Ambiente Nacional as notas emitidas contra o CNPJ do certificado e as entrega aos seus sistemas pela API.</p>
-						<form id="dfe-form">
-							<div class="grid">
-								<div class="field"><label for="dfe-ambiente">Ambiente</label>
-									<select id="dfe-ambiente"><option value="homologacao">Homologação</option><option value="producao">Produção</option></select></div>
-								<div class="field"><label for="dfe-uf">UF do estabelecimento</label>
-									<select id="dfe-uf"></select></div>
-							</div>
-							<label class="check"><input type="checkbox" id="dfe-auto"> Consultar sozinho, no ritmo que o Ambiente Nacional permite (uma vez por hora)</label>
-							<label class="check"><input type="checkbox" id="dfe-ciencia"> Registrar sozinho a ciência da operação das notas novas</label>
-							<p class="hint">A ciência libera o XML completo da nota. É um evento fiscal em nome da empresa: declara que ela sabe da nota, sem confirmar a operação. Desligada, a ciência é registrada nota a nota, aqui ou pela API.</p>
-							<div class="row">
-								<button type="submit" class="primary">Salvar</button>
-								<button type="button" id="dfe-sync" class="secondary">Consultar agora</button>
-							</div>
-						</form>
-						<p id="dfe-config-message" role="status"></p>
-						<p class="hint">Se outro sistema também consultar as notas recebidas deste CNPJ (o do contador, um ERP antigo), o Ambiente Nacional pode bloquear as consultas por uma hora a cada desencontro. O cofre não perde documentos por isso: busca um a um os que ficarem para trás. Se o outro sistema já registra a ciência das notas, deixe a ciência automática desligada.</p>
-					</section>
+				<div class="cfg-panel" role="tabpanel" id="cfg-panel-emissao" data-cfg-panel="emissao" aria-labelledby="cfg-tab-emissao" hidden>
+					<div class="settings">
+						<section class="card">
+							<h2>Séries de NF-e e NFC-e</h2>
+							<p>A NF-e e a NFC-e só são emitidas em séries cadastradas aqui. O cofre numera cada série em sequência; se a empresa já emitiu por outro sistema, informe o número da próxima nota.</p>
+							<ul id="series" class="results"></ul>
+							<p id="series-empty" class="muted small" hidden>Nenhuma série cadastrada. A NFS-e não precisa de cadastro.</p>
+							<form id="serie-form">
+								<div class="grid">
+									<div class="field"><label for="serie-modelo">Documento</label>
+										<select id="serie-modelo"><option value="nfe">NF-e (modelo 55)</option><option value="nfce">NFC-e (modelo 65)</option></select></div>
+									<div class="field"><label for="serie-ambiente">Ambiente</label>
+										<select id="serie-ambiente"><option value="homologacao">Homologação</option><option value="producao">Produção</option></select></div>
+									<div class="field"><label for="serie-numero">Série (0 a 889)</label>
+										<input id="serie-numero" type="text" inputmode="numeric" maxlength="3" value="1" required></div>
+									<div class="field"><label for="serie-proximo">Próxima nota</label>
+										<input id="serie-proximo" type="text" inputmode="numeric" maxlength="9" placeholder="1"></div>
+								</div>
+								<div class="field"><label for="serie-descricao">Descrição (ex.: Caixa 1)</label>
+									<input id="serie-descricao" type="text" maxlength="60"></div>
+								<button type="submit" class="primary">Salvar série</button>
+							</form>
+							<p id="series-message" role="status"></p>
+						</section>
 
-					<section class="card wide">
-						<h2>Acesso do Contador (somente leitura)</h2>
-						<p>Permite que o escritório contábil entre neste painel para consultar notas, acompanhar relatórios e exportar os XMLs e a planilha, sem alterar configurações nem emitir ou cancelar notas.</p>
-						<p id="contador-status"></p>
-						<form id="contador-form">
-							<div class="field">
-								<label for="contador-senha">Senha do Contador (mínimo 16 caracteres)</label>
-								<input id="contador-senha" type="text" autocomplete="off" minlength="16" placeholder="Defina ou gere uma senha forte para o contador" required>
-							</div>
-							<div class="row">
-								<button type="submit" class="primary">Salvar senha do Contador</button>
-								<button type="button" id="contador-gerar" class="secondary">Gerar senha aleatória</button>
-								<button type="button" id="contador-remover" class="danger" hidden>Remover acesso</button>
-							</div>
-						</form>
-						<p id="contador-message" role="status"></p>
-					</section>
+						<section class="card">
+							<h2>Logotipo</h2>
+							<p>Sai no DANFE da NF-e, no DANFE NFC-e e no DANFSe que o cofre gera em PDF. Envie uma imagem PNG ou JPEG de até 300 KB.</p>
+							<p id="logo-empty" class="muted small" hidden>Nenhum logotipo cadastrado: os documentos saem sem imagem.</p>
+							<img id="logo-preview" class="logo" alt="Logotipo cadastrado" hidden>
+							<form id="logo-form">
+								<div class="field"><label for="logo-file">Imagem</label>
+									<input id="logo-file" type="file" accept="image/png,image/jpeg" required></div>
+								<div class="row">
+									<button type="submit" class="primary">Enviar logotipo</button>
+									<button type="button" id="logo-remove" class="danger" hidden>Remover logotipo</button>
+								</div>
+							</form>
+							<p id="logo-message" role="status"></p>
+						</section>
+					</div>
+				</div>
 
-					<section class="card wide" id="backup-card">
-						<h2>Backup e Restauração</h2>
-						<p>Exporte todo o sistema (certificado A1, séries, chaves de API, notas emitidas e recebidas, XMLs, logotipo e auditoria) em um arquivo <code>.internf</code> criptografado com AES-256-GCM, portátil mesmo para outro <code>VAULT_SECRET</code>.</p>
-						<div class="checks">
-							<div class="inline-form">
-								<h3>Gerar e baixar backup</h3>
-								<form id="backup-export-form">
-									<div class="field">
-										<label for="backup-export-senha">Senha do arquivo de backup (mínimo 12 caracteres)</label>
-										<input id="backup-export-senha" type="text" autocomplete="off" minlength="12" placeholder="Defina ou gere uma senha forte" required>
-									</div>
-									<label class="check"><input type="checkbox" id="backup-incluir-diario"> Incluir diário técnico das transmissões (<code>journal/</code>)</label>
-									<div class="row">
-										<button type="submit" class="primary">Baixar backup (.internf)</button>
-										<button type="button" id="backup-gerar-senha" class="secondary">Gerar senha</button>
-									</div>
-								</form>
-								<p id="backup-export-message" role="status"></p>
-							</div>
-							<div class="inline-form">
-								<h3>Restaurar de um backup</h3>
-								<form id="backup-validate-form">
-									<div class="field">
-										<label for="backup-file">Arquivo de backup (.internf)</label>
-										<input id="backup-file" type="file" accept=".internf" required>
-									</div>
-									<div class="field">
-										<label for="backup-restore-senha">Senha do arquivo de backup</label>
-										<input id="backup-restore-senha" type="password" autocomplete="off" minlength="12" required>
-									</div>
-									<button type="submit" class="secondary">Validar e pré-visualizar</button>
-								</form>
-								<p id="backup-restore-message" role="status"></p>
-								<div id="backup-preview" class="inline-form" hidden>
-									<dl id="backup-preview-meta"></dl>
-									<p class="notice warning">A restauração substitui os dados e documentos atuais do cofre pelos do arquivo selecionado.</p>
-									<div class="field">
-										<label for="backup-confirm">Digite <code>RESTAURAR</code> para confirmar</label>
-										<input id="backup-confirm" type="text" autocomplete="off" placeholder="RESTAURAR">
-									</div>
-									<div class="row">
-										<button type="button" id="backup-apply" class="danger">Restaurar sistema agora</button>
-									</div>
+				<div class="cfg-panel" role="tabpanel" id="cfg-panel-dfe" data-cfg-panel="dfe" aria-labelledby="cfg-tab-dfe" hidden>
+					<div class="settings">
+						<section class="card wide">
+							<h2>Consulta das notas recebidas (Distribuição DF-e)</h2>
+							<p>O cofre baixa do Ambiente Nacional as notas emitidas contra o CNPJ do certificado e as entrega aos seus sistemas pela API.</p>
+							<form id="dfe-form">
+								<div class="grid">
+									<div class="field"><label for="dfe-ambiente">Ambiente</label>
+										<select id="dfe-ambiente"><option value="homologacao">Homologação</option><option value="producao">Produção</option></select></div>
+									<div class="field"><label for="dfe-uf">UF do estabelecimento</label>
+										<select id="dfe-uf"></select></div>
+								</div>
+								<label class="check"><input type="checkbox" id="dfe-auto"> Consultar sozinho, no ritmo que o Ambiente Nacional permite (uma vez por hora)</label>
+								<label class="check"><input type="checkbox" id="dfe-ciencia"> Registrar sozinho a ciência da operação das notas novas</label>
+								<p class="hint">A ciência libera o XML completo da nota. É um evento fiscal em nome da empresa: declara que ela sabe da nota, sem confirmar a operação. Desligada, a ciência é registrada nota a nota, aqui ou pela API.</p>
+								<div class="row">
+									<button type="submit" class="primary">Salvar</button>
+									<button type="button" id="dfe-sync" class="secondary">Consultar agora</button>
+								</div>
+							</form>
+							<p id="dfe-config-message" role="status"></p>
+							<p class="hint">Se outro sistema também consultar as notas recebidas deste CNPJ (o do contador, um ERP antigo), o Ambiente Nacional pode bloquear as consultas por uma hora a cada desencontro. O cofre não perde documentos por isso: busca um a um os que ficarem para trás. Se o outro sistema já registra a ciência das notas, deixe a ciência automática desligada.</p>
+						</section>
+					</div>
+				</div>
+
+				<div class="cfg-panel" role="tabpanel" id="cfg-panel-acessos" data-cfg-panel="acessos" aria-labelledby="cfg-tab-acessos" hidden>
+					<div class="settings">
+						<section class="card wide">
+							<h2>Acesso do Contador (somente leitura)</h2>
+							<p>Permite que o escritório contábil entre neste painel para consultar notas, acompanhar relatórios e exportar os XMLs e a planilha, sem alterar configurações nem emitir ou cancelar notas.</p>
+							<p id="contador-status"></p>
+							<form id="contador-form">
+								<div class="field">
+									<label for="contador-senha">Senha do Contador (mínimo 16 caracteres)</label>
+									<input id="contador-senha" type="text" autocomplete="off" minlength="16" placeholder="Defina ou gere uma senha forte para o contador" required>
+								</div>
+								<div class="row">
+									<button type="submit" class="primary">Salvar senha do Contador</button>
+									<button type="button" id="contador-gerar" class="secondary">Gerar senha aleatória</button>
+									<button type="button" id="contador-remover" class="danger" hidden>Remover acesso</button>
+								</div>
+							</form>
+							<p id="contador-message" role="status"></p>
+						</section>
+					</div>
+				</div>
+
+				<div class="cfg-panel" role="tabpanel" id="cfg-panel-backup" data-cfg-panel="backup" aria-labelledby="cfg-tab-backup" hidden>
+					<div class="settings" id="backup-card">
+						<section class="card">
+							<h2>Exportar backup criptografado</h2>
+							<p class="small muted">Gera um arquivo <code>.internf</code> (AES-256-GCM) com certificado A1, séries, chaves de API, notas emitidas e recebidas, XMLs, logotipo e auditoria, portátil mesmo para outro <code>VAULT_SECRET</code>.</p>
+							<form id="backup-export-form">
+								<div class="field">
+									<label for="backup-export-senha">Senha do arquivo de backup (mínimo 12 caracteres)</label>
+									<input id="backup-export-senha" type="text" autocomplete="off" minlength="12" placeholder="Defina ou gere uma senha forte" required>
+								</div>
+								<label class="check"><input type="checkbox" id="backup-incluir-diario"> Incluir diário técnico das transmissões (<code>journal/</code>)</label>
+								<div class="row">
+									<button type="submit" class="primary">Baixar backup (.internf)</button>
+									<button type="button" id="backup-gerar-senha" class="secondary">Gerar senha</button>
+								</div>
+							</form>
+							<p id="backup-export-message" role="status"></p>
+						</section>
+
+						<section class="card">
+							<h2>Restaurar de um backup</h2>
+							<p class="small muted">Valide primeiro o arquivo e a senha para conferir os dados antes de substituir o estado atual do cofre.</p>
+							<form id="backup-validate-form">
+								<div class="field">
+									<label for="backup-file">Arquivo de backup (.internf)</label>
+									<input id="backup-file" type="file" accept=".internf" required>
+								</div>
+								<div class="field">
+									<label for="backup-restore-senha">Senha do arquivo de backup</label>
+									<input id="backup-restore-senha" type="password" autocomplete="off" minlength="12" required>
+								</div>
+								<button type="submit" class="secondary">Validar e pré-visualizar</button>
+							</form>
+							<p id="backup-restore-message" role="status"></p>
+							<div id="backup-preview" class="inline-form" hidden>
+								<dl id="backup-preview-meta"></dl>
+								<p class="notice warning">A restauração substitui os dados e documentos atuais do cofre pelos do arquivo selecionado.</p>
+								<div class="field">
+									<label for="backup-confirm">Digite <code>RESTAURAR</code> para confirmar</label>
+									<input id="backup-confirm" type="text" autocomplete="off" placeholder="RESTAURAR">
+								</div>
+								<div class="row">
+									<button type="button" id="backup-apply" class="danger">Restaurar sistema agora</button>
 								</div>
 							</div>
-						</div>
-						<div id="backup-auto-box" class="inline-form" hidden>
+						</section>
+
+						<section class="card wide" id="backup-auto-box" hidden>
 							<div class="card-head">
-								<h3>Backups automáticos no servidor</h3>
+								<h2>Backups automáticos no servidor</h2>
 								<button type="button" id="backup-auto-run" class="secondary small-button">Executar backup agora</button>
 							</div>
 							<p id="backup-auto-status" class="small"></p>
 							<p id="backup-auto-message" role="status"></p>
 							<ul id="backup-auto-list" class="results"></ul>
-						</div>
-					</section>
+						</section>
+					</div>
 				</div>
 			</section>
 

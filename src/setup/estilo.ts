@@ -591,6 +591,26 @@ td.nowrap { white-space: nowrap; }
 	background: var(--md-primary-container); color: var(--md-on-primary-container);
 }
 
+/* ---------- Abas de Configuração (Material Design 3) ---------- */
+.cfg-tabs {
+	display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 6px; margin-bottom: 18px;
+	background: var(--md-surface-container-low); border: 1px solid var(--border); border-radius: 18px;
+	scrollbar-width: none;
+}
+.cfg-tabs::-webkit-scrollbar { display: none; }
+.cfg-tab {
+	display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 40px; padding: 8px 16px;
+	border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted);
+	font-size: 13.5px; font-weight: 600; white-space: nowrap;
+	transition: background 150ms var(--md-ease), color 150ms var(--md-ease), box-shadow 150ms var(--md-ease);
+}
+.cfg-tab:hover { background: var(--nav-hover); color: var(--heading); }
+.cfg-tab[aria-selected="true"] { background: var(--md-primary-container); color: var(--md-on-primary-container); box-shadow: var(--shadow); }
+.cfg-tab .ico { flex: none; }
+@keyframes cfgFade { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.cfg-panel { animation: cfgFade 180ms var(--md-ease); }
+@media (prefers-reduced-motion: reduce) { .cfg-panel { animation: none; } }
+
 /* ---------- Telas menores ---------- */
 @media (max-width: 1180px) {
 	.overview { grid-template-columns: 1fr; }
