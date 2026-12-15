@@ -45,6 +45,8 @@ const ICONES = {
 	fechar: icone('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>'),
 	olho: icone('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
 	olhoFechado: icone('<path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13.2 13.2 0 0 1-4 4.8"/><path d="M6.6 6.6A13.5 13.5 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 4.9-1.2"/>'),
+	sol: icone('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'),
+	lua: icone('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
 };
 
 const PERIODOS = `<option value="mes">Este mês</option>
@@ -88,8 +90,16 @@ export const SETUP_HTML = `<!doctype html>
 			</p>
 		</section>
 		<section class="login-panel" aria-label="Autenticação">
-			<p class="eyebrow">Acesso restrito</p>
-			<h1>Entrar no painel</h1>
+			<div class="login-panel-head">
+				<div>
+					<p class="eyebrow">Acesso restrito</p>
+					<h1>Entrar no painel</h1>
+				</div>
+				<button type="button" id="theme-toggle-login" class="icon-button theme-toggle" aria-label="Alternar tema claro e escuro">
+					<span class="theme-ico-moon">${ICONES.lua}</span>
+					<span class="theme-ico-sun">${ICONES.sol}</span>
+				</button>
+			</div>
 			<p class="muted">Informe o segredo mestre do cofre para gerenciar certificados, séries, chaves de API e documentos fiscais.</p>
 			<form id="login-form">
 				<div class="field">
@@ -148,6 +158,10 @@ export const SETUP_HTML = `<!doctype html>
 			<span id="top-role" class="badge" data-tone="info" hidden>Contador (somente leitura)</span>
 			<span id="top-env" class="badge"></span>
 			<span id="top-cert" class="badge"></span>
+			<button type="button" id="theme-toggle" class="icon-button theme-toggle" aria-label="Alternar tema claro e escuro">
+				<span class="theme-ico-moon">${ICONES.lua}</span>
+				<span class="theme-ico-sun">${ICONES.sol}</span>
+			</button>
 		</header>
 
 		<main class="content">
@@ -655,6 +669,15 @@ export const SETUP_HTML = `<!doctype html>
 			</section>
 		</main>
 	</div>
+
+	<!-- ---------- Navegação mobile M3 ---------- -->
+	<nav id="bottom-nav" class="bottom-nav" aria-label="Navegação rápida">
+		<a class="bottom-item" href="#visao-geral" data-bnav="visao-geral"><span class="bottom-pill">${ICONES.visao}</span><span>Início</span></a>
+		<a class="bottom-item" href="#emitidas" data-bnav="emitidas"><span class="bottom-pill">${ICONES.emitidas}</span><span>Emitidas</span></a>
+		<a class="bottom-item" href="#recebidas" data-bnav="recebidas"><span class="bottom-pill">${ICONES.recebidas}</span><span>Recebidas</span></a>
+		<a class="bottom-item" href="#relatorios" data-bnav="relatorios"><span class="bottom-pill">${ICONES.relatorios}</span><span>Relatórios</span></a>
+		<button type="button" id="bottom-more" class="bottom-item"><span class="bottom-pill">${ICONES.menu}</span><span>Mais</span></button>
+	</nav>
 
 	<!-- ---------- Detalhe da nota ---------- -->
 	<aside id="drawer" class="drawer" aria-labelledby="drawer-title" hidden>

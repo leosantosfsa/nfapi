@@ -1182,6 +1182,13 @@ export const SETUP_JS = String.raw`(function () {
 			if (a.getAttribute("data-nav") === nome) a.setAttribute("aria-current", "page");
 			else a.removeAttribute("aria-current");
 		});
+		var emPrincipal = false;
+		document.querySelectorAll(".bottom-item[data-bnav]").forEach(function (a) {
+			var ativa = a.getAttribute("data-bnav") === nome;
+			if (ativa) { a.setAttribute("aria-current", "page"); emPrincipal = true; }
+			else a.removeAttribute("aria-current");
+		});
+		if ($("bottom-more")) $("bottom-more").setAttribute("data-active", emPrincipal ? "false" : "true");
 		$("crumb").textContent = "InterNF / " + TELAS[nome][0];
 		document.title = TELAS[nome][0] + " · InterNF";
 		if (!$("drawer").hidden) fecharDetalhe();
@@ -1204,10 +1211,12 @@ export const SETUP_JS = String.raw`(function () {
 	}
 
 	window.addEventListener("hashchange", mostrar);
-	$("menu").addEventListener("click", function () {
+	function abrirMenuLateral() {
 		$("sidebar").classList.add("open");
 		$("backdrop").hidden = false;
-	});
+	}
+	$("menu").addEventListener("click", abrirMenuLateral);
+	if ($("bottom-more")) $("bottom-more").addEventListener("click", abrirMenuLateral);
 	$("backdrop").addEventListener("click", function () {
 		if (!$("drawer").hidden) fecharDetalhe();
 		fecharMenu();
@@ -1219,7 +1228,34 @@ export const SETUP_JS = String.raw`(function () {
 		else fecharMenu();
 	});
 
-	// ---------- Entrada e saída ----------
+	// ---------- Tema claro/escuro e Entrada ----------
+
+	var THEME_KEY = "internf_theme";
+	function temaEfetivo() {
+		var attr = document.documentElement.getAttribute("data-theme");
+		if (attr === "light" || attr === "dark") return attr;
+		return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+	}
+	function aplicarTema(modo, salvar) {
+		if (modo === "light" || modo === "dark") {
+			document.documentElement.setAttribute("data-theme", modo);
+			if (salvar) { try { localStorage.setItem(THEME_KEY, modo); } catch (e) {} }
+		}
+		var atual = temaEfetivo();
+		var texto = atual === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro";
+		[$("theme-toggle"), $("theme-toggle-login")].forEach(function (btn) {
+			if (!btn) return;
+			btn.setAttribute("aria-label", texto);
+			btn.setAttribute("title", texto);
+		});
+	}
+	try { aplicarTema(localStorage.getItem(THEME_KEY), false); } catch (e) { aplicarTema(null, false); }
+	[$("theme-toggle"), $("theme-toggle-login")].forEach(function (btn) {
+		if (!btn) return;
+		btn.addEventListener("click", function () {
+			aplicarTema(temaEfetivo() === "dark" ? "light" : "dark", true);
+		});
+	});
 
 	function definirVisibilidadeSegredo(visivel) {
 		$("secret").type = visivel ? "text" : "password";

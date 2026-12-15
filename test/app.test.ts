@@ -78,6 +78,8 @@ describe("acesso", () => {
 		expect(html).toContain("/setup/logo.png");
 		expect(html).toContain("/setup/docs.js");
 		expect(html).toContain('href="#documentacao"');
+		expect(html).toContain("bottom-nav");
+		expect(html).toContain("theme-toggle");
 		expect(html).toContain("Atualização");
 		expect((await app.request(`${ORIGIN}/setup/app.js`, {}, env)).headers.get("content-type")).toContain("javascript");
 
@@ -89,6 +91,7 @@ describe("acesso", () => {
 		expect(docsHtml).toContain("InterNF");
 		expect(docsHtml).toContain("/setup/docs.js");
 		expect(docsHtml).toContain("/setup/app.css");
+		expect(docsHtml).toContain("docs-theme-toggle");
 		const docsJs = await app.request(`${ORIGIN}/setup/docs.js`, {}, env);
 		expect(docsJs.status).toBe(200);
 		expect(docsJs.headers.get("content-type")).toContain("javascript");
