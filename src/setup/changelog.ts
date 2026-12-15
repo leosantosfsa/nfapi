@@ -7,6 +7,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
 	{
+		versao: "0.11.4",
+		data: "2026-12-15",
+		titulo: "Material Design 3 responsivo, Backup & Restore criptografado e Configuração em abas",
+		itens: [
+			"Visual Material Design 3 responsivo e alternador de tema: superfícies tonais quentes nos modos claro e escuro, botões em pílula, alternador manual sincronizado entre login, /setup e /docs e barra de navegação inferior no mobile.",
+			"Backup & Restore completo criptografado: exportação portátil .internf (AES-256-GCM + SHA-256) com re-cifragem automática do certificado para qualquer VAULT_SECRET, restauração em 2 etapas (prévia + confirmação RESTAURAR) e rotina diária automática com retenção em Docker/Portainer.",
+			"Tela de Configuração organizada em abas: 5 categorias dedicadas (Certificado e Ambiente, Emissão e Logotipo, Notas Recebidas DF-e, Acessos e Backup/Restauração) com navegação por teclado e rolagem móvel.",
+		],
+	},
+	{
 		versao: "0.11.3",
 		data: "2026-12-10",
 		titulo: "InterNF, Cadeias CA, Relatórios Contábeis, Reforma Tributária 2027, Documentação /docs e NFS-e v1.02",

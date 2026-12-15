@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes deste projeto estão documentadas abaixo.
 
+## [0.11.4] - 2026-12-15
+
+### Material Design 3 responsivo, Tema Claro/Escuro, Backup & Restore criptografado e Configuração em abas
+
+- **Visual Material Design 3 responsivo e alternador de tema:** superfícies tonais quentes derivadas do laranja InterNF nos modos claro e escuro, botões em pílula, campos *outlined*, Navigation Drawer lateral, *Side Sheet* deslizante, alternador manual de tema sincronizado entre login, `/setup` e `/docs` e barra de navegação inferior no mobile.
+- **Backup & Restore completo criptografado e rotação automática:** exportação portátil em `.internf` (`AES-256-GCM` + `PBKDF2` + `GZip` + integridade SHA-256) com re-cifragem automática do certificado A1 e do gatilho de build para qualquer `VAULT_SECRET`, restauração segura em 2 etapas (prévia + confirmação `RESTAURAR`) e backups automáticos diários em disco no Docker/Portainer (`BACKUP_PASSWORD` e `BACKUP_RETENTION_DAYS`).
+- **Tela de Configuração organizada em abas:** refatoração de `/setup#configuracao` em 5 abas (*Certificado e Ambiente*, *Emissão e Logotipo*, *Notas Recebidas (DF-e)*, *Acessos* e *Backup e Restauração*) com rolagem fluida no mobile e navegação por teclado.
+
 ## [0.11.3] - 2026-12-10
 
 ### InterNF, Cadeias CA, Relatórios Contábeis, Reforma Tributária 2027, Documentação /docs e NFS-e v1.02

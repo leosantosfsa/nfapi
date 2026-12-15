@@ -1,14 +1,23 @@
 # Cofre NFapi · InterNF
 
-**Versão atual:** `v0.11.3` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
+**Versão atual:** `v0.11.4` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
 
 O **Cofre NFapi (InterNF)** é um emissor próprio de notas fiscais eletrônicas (**NF-e**, **NFC-e** e **NFS-e Padrão Nacional**): guarda o certificado digital A1 cifrado, expõe a API REST (`/v1/...`) para os seus sistemas, monta e assina os XML, transmite por mTLS diretamente ao governo (SEFAZ, Ambiente Nacional e SEFIN Nacional) e arquiva os documentos — sem serviços intermediários.
 
-> **Créditos ao autor original:** este projeto foi originalmente criado pela [**Quevenapp**](https://github.com/Quevenapp/nfapi) ([site oficial de instalação](https://nfapi.queven.app/instalar), licença MIT). Este repositório ([`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi)) mantém a base original (`v0.11.2`) compatível com Cloudflare Workers e adiciona a adaptação completa para **Docker / Portainer + Traefik**, identidade visual **InterNF**, suporte fiscal à **Bahia (NF-e e NFC-e)**, **relatórios contábeis analíticos e perfil Contador**, **adequações à Reforma Tributária 2027**, **NFS-e NT 009 `v1.02`**, **DANFSe v2.0 em PDF**, **CC-e + DACCE em PDF** e **Documentação interativa da API (`/docs`)**.
+> **Créditos ao autor original:** este projeto foi originalmente criado pela [**Quevenapp**](https://github.com/Quevenapp/nfapi) ([site oficial de instalação](https://nfapi.queven.app/instalar), licença MIT). Este repositório ([`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi)) mantém a base original (`v0.11.2`) compatível com Cloudflare Workers e adiciona a adaptação completa para **Docker / Portainer + Traefik**, visual **Material Design 3** com identidade **InterNF**, **Backup & Restore criptografado**, suporte fiscal à **Bahia (NF-e e NFC-e)**, **relatórios contábeis analíticos e perfil Contador**, **adequações à Reforma Tributária 2027**, **NFS-e NT 009 `v1.02`**, **DANFSe v2.0 em PDF**, **CC-e + DACCE em PDF** e **Documentação interativa da API (`/docs`)**.
 
 ---
 
-## Novidades da versão `v0.11.3`
+## Novidades da versão `v0.11.4`
+
+- **Visual Material Design 3 responsivo e alternador de tema:** superfícies tonais quentes derivadas do laranja **InterNF** nos modos claro e escuro, botões em pílula, campos *outlined*, *Side Sheet* deslizante, alternador manual de tema compartilhado entre login, `/setup` e `/docs` e barra de navegação inferior no mobile.
+- **Backup & Restore completo criptografado e rotação automática:** exportação portátil em arquivo `.internf` (`AES-256-GCM` + `PBKDF2` + `GZip` + integridade SHA-256) que re-cifra o certificado A1 e o gatilho de build para qualquer `VAULT_SECRET`, restauração em 2 etapas (prévia + confirmação `RESTAURAR`) e rotina diária automática em disco no Docker/Portainer (`BACKUP_PASSWORD` e `BACKUP_RETENTION_DAYS`).
+- **Tela de Configuração organizada em abas:** refatoração de `/setup#configuracao` em 5 abas (*Certificado e Ambiente*, *Emissão e Logotipo*, *Notas Recebidas (DF-e)*, *Acessos* e *Backup e Restauração*) com rolagem fluida no mobile e navegação por teclado.
+
+<details>
+<summary>Resumo das edições anteriores (v0.11.3 e v0.11.2-1)</summary>
+
+#### `v0.11.3` (2026-12-10)
 
 - **Identidade visual InterNF e nova tela de login:** marca **InterNF — Soluções e Tecnologia** com paleta laranja (modos claro e escuro), tela de entrada em duas colunas com status do serviço em tempo real (`/health`), botão para exibir/ocultar o segredo e aviso de Caps Lock ativado.
 - **Manifestação e Distribuição DF-e (cadeias CA):** inclusão das cadeias `ISRG Root YR/YE` e `AC SERPRO AR46` no bundle `container/ca/`, eliminando o erro `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` ao comunicar com o Ambiente Nacional da NF-e.
@@ -18,8 +27,7 @@ O **Cofre NFapi (InterNF)** é um emissor próprio de notas fiscais eletrônicas
 - **NFS-e Nacional (NT 009 `v1.02`, IBSCBS e substituição `e105102`):** atualização dos XSDs de Produção Restrita (`20261208`) com envio dinâmico de `versao="1.02"` em homologação (resolvendo a rejeição `E1235` em `TVerNFSe`), suporte a `finalidade`, `chaveRejeitada`, `substituicao`, grupo `<IBSCBS>` e **Cancelamento por Substituição (`POST /v1/nfse/:id/cancelar-substituicao`)**.
 - **Documentação interativa da API (`/docs` e `#documentacao`):** central 100% local (sem CDN, compatível com a CSP `script-src 'self'`), alimentada por `GET /v1/openapi.json`, com guia rápido de integração, busca/filtro por tag, explorador de schemas, snippets prontos (**cURL**, **JavaScript**, **Python**, **PHP** e **C#**), playground **Testar na hora**, tabela de códigos de erro e download da **Collection Postman v2.1**.
 
-<details>
-<summary>Resumo do que veio na edição anterior (v0.11.2-1)</summary>
+#### `v0.11.2-1` (2026-12-01)
 
 - **Docker / Portainer + Traefik (self-hosted):** execução em container único **Node.js 24** com SQLite local (WAL), armazenamento de arquivos em disco, transporte **mTLS nativo** com a cadeia ICP-Brasil, suporte a proxy reverso (`PUBLIC_URL` / `TRUST_PROXY`), agendador periódico interno (a cada 5 minutos) e imagem multi-arch (`amd64` e `arm64`) em `ghcr.io/leosantosfsa/nfapi:latest`.
 - **NF-e na Bahia (SEFAZ-BA):** endpoints de homologação e produção da SEFAZ-BA (modelo 55), suporte ao campo `autorizados` (`<autXML>`) na emissão e inclusão automática do CNPJ da SEFAZ-BA (`13937073000156`) quando omitido (evita a rejeição `cStat 486`).
@@ -87,7 +95,7 @@ O painel é a tela de trabalho e configuração do emitente:
 - **Notas emitidas:** filtros por período, modelo, situação e ambiente, além de busca por número, chave de acesso, referência, nome ou documento do destinatário. Cada nota exibe os dados completos, retornos do governo, download de arquivos (**XML**, eventos, **DANFE**, **DANFCE**, **DANFSe v2.0** e **DACCE em PDF**), **registro de Carta de Correção (CC-e)** direto no detalhe da NF-e e cancelamento.
 - **Relatórios e exportação:** totais do período separados em Saídas/Entradas e por modelo, impostos (incluindo retenções NFS-e e IBS/CBS/IS), agrupamentos por CFOP, natureza, destinatário e fornecedor, auditoria de lacunas de numeração e exportação em ZIP dos XML com planilha `.xlsx` multi-abas para o contador.
 - **Notas recebidas:** status da distribuição DF-e no Ambiente Nacional, listagem filtrável, histórico de eventos/manifestações, XML/DANFE completo e manifestação do destinatário.
-- **Configuração, Chaves de API, Documentação, Atualização e Atividade:** instalação do `.pfx`, autoteste mTLS, liberação de produção, cadastro de séries, logotipo, acesso **Contador (somente leitura)**, distribuição DF-e, gestão de chaves de API, **Documentação interativa da API (`/docs` e `#documentacao`)**, **busca de versão publicada + Changelog** e trilha de auditoria.
+- **Configuração (em abas), Chaves de API, Documentação, Atualização e Atividade:** instalação do `.pfx`, autoteste mTLS, liberação de produção, cadastro de séries, logotipo, distribuição DF-e, acesso **Contador (somente leitura)**, **Backup & Restore criptografado** (com rotina diária no Docker), gestão de chaves de API, **Documentação interativa da API (`/docs` e `#documentacao`)**, **busca de versão publicada + Changelog** e trilha de auditoria.
 
 As notas emitidas antes da versão `0.10.0` não tinham o destinatário indexado para busca; o cofre lê os XML arquivados aos poucos quando o painel é aberto.
 
@@ -289,5 +297,5 @@ c818703a-bdf2-4b87-9125-7b8fad020cf0
 ## Créditos e Licença
 
 - **Autor original:** [**Quevenapp**](https://github.com/Quevenapp/nfapi) — arquitetura base do Cofre NFapi, motor fiscal NF-e/NFC-e/NFS-e, assinatura XML, distribuição DF-e, relatórios, exportações e painel administrativo.
-- **Adaptação e extensões (`v0.11.2-1` → `v0.11.3`):** [`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi) — identidade **InterNF**, runtime Docker/Portainer + Traefik (SQLite, volume local, mTLS Node.js, GHCR), suporte SEFAZ-BA e NFC-e BA, cadeias CA Ambiente Nacional, relatórios contábeis analíticos e perfil Contador, adequações à Reforma Tributária 2027, documentação interativa (`/docs`), ajuste NT 009 `v1.02` da NFS-e, DANFSe v2.0 PDF, formulário de CC-e + DACCE PDF e busca de versão/Changelog na tela de Atualização.
+- **Adaptação e extensões (`v0.11.2-1` → `v0.11.4`):** [`leosantosfsa/nfapi`](https://github.com/leosantosfsa/nfapi) — identidade **InterNF** em Material Design 3 responsivo (claro/escuro), **Backup & Restore** criptografado com rotação automática, tela de Configuração em abas, runtime Docker/Portainer + Traefik, suporte SEFAZ-BA e NFC-e BA, cadeias CA Ambiente Nacional, relatórios contábeis analíticos e perfil Contador, adequações à Reforma Tributária 2027, documentação interativa (`/docs`), ajuste NT 009 `v1.02` da NFS-e, DANFSe v2.0 PDF, formulário de CC-e + DACCE PDF e busca de versão/Changelog na tela de Atualização.
 - **Licença:** MIT.

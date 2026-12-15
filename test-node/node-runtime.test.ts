@@ -310,7 +310,7 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			const atualizacaoRes = await fetch(`${baseUrl}/admin/atualizacao`, { headers: adminHeaders });
 			expect(atualizacaoRes.status).toBe(200);
 			expect(await atualizacaoRes.json()).toMatchObject({
-				instalada: "0.11.3",
+				instalada: "0.11.4",
 				canal: "leosantosfsa/nfapi@main",
 				suportaGatilho: false,
 			});
@@ -455,7 +455,7 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			});
 			expect(downRes.status).toBe(200);
 			const resumo = await inspecionarBackup(new Uint8Array(await downRes.arrayBuffer()), senhaBackup);
-			expect(resumo.versaoSistema).toBe("0.11.3");
+			expect(resumo.versaoSistema).toBe("0.11.4");
 
 			// Bloqueia path traversal e remove arquivo válido
 			expect((await fetch(`${baseUrl}/admin/backup/automaticos/..%2Fnfapi.sqlite`, { headers: adminHeaders })).status).toBe(404);
