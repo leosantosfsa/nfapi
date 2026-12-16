@@ -1157,6 +1157,7 @@ export const SETUP_JS = String.raw`(function () {
 			var p = periodo("rc");
 			var r = await api("GET", "/admin/painel/recebidas" + consulta({
 				de: p.de, ate: p.ate, situacao: $("rc-situacao").value, xml: $("rc-xml").value,
+				modelo: $("rc-modelo") ? $("rc-modelo").value : "",
 				ambiente: $("rc-ambiente").value, busca: $("rc-busca").value.trim(), pagina: rcPagina
 			}));
 		} catch (err) {
@@ -1165,16 +1166,20 @@ export const SETUP_JS = String.raw`(function () {
 		var corpo = $("rc-linhas");
 		clear(corpo);
 		$("rc-vazio").hidden = r.itens.length > 0;
-		$("rc-resumo").textContent = plural(r.total, "nota", "notas") + " · " + dinheiro(r.valor) + (r.semXml > 0 ? " · " + r.semXml + " só com o resumo" : "");
+		$("rc-resumo").textContent = plural(r.total, "documento", "documentos") + " · " + dinheiro(r.valor) + (r.semXml > 0 ? " · " + r.semXml + " só com o resumo" : "");
 		r.itens.forEach(function (n) {
 			var s = situacaoDaRecebida(n);
+			var docRotulo = (n.modelo === "cte" ? "CT-e nº " : "NF-e nº ") + n.numero;
+			var manifTexto = n.modelo === "cte"
+				? "Não se aplica (CT-e)"
+				: (n.manifestacao ? MANIFESTACOES[n.manifestacao.tipo] : (n.papel === "terceiro" ? "Não se aplica" : "Sem manifestação"));
 			corpo.appendChild(linha([
 				celula(dia(n.emitidaEm), hora(n.emitidaEm), "nowrap"),
-				celula("NF-e nº " + n.numero, "série " + n.serie + " · " + (n.ambiente === "producao" ? "produção" : "homologação")),
+				celula(docRotulo, "série " + n.serie + " · " + (n.ambiente === "producao" ? "produção" : "homologação")),
 				celula(n.emitente.nome || "Emitente", documento(n.emitente.documento)),
 				el("td", { class: "num", text: dinheiro(n.valor) }),
 				el("td", {}, [selo(s[0], s[1])]),
-				celula(n.manifestacao ? MANIFESTACOES[n.manifestacao.tipo] : (n.papel === "terceiro" ? "Não se aplica" : "Sem manifestação"), n.manifestacao ? dia(n.manifestacao.registradaEm) : "")
+				celula(manifTexto, n.manifestacao ? dia(n.manifestacao.registradaEm) : "")
 			], function (tr) { abrirRecebida(n, tr); }));
 		});
 		paginas("rc-paginas", r, function (numero) { rcPagina = numero; renderRecebidas(); });
@@ -1213,8 +1218,252 @@ export const SETUP_JS = String.raw`(function () {
 		corpo.appendChild(form);
 	}
 
+	function cardParticipanteCte(titulo, p) {
+		if (!p) return null;
+		return cardParty(titulo, p, [
+			["CRT", p.crt || null],
+			["E-mail", p.email || null]
+		]);
+	}
+
+	function renderAnaliticoCte(corpo, c, opts) {
+		clear(corpo);
+		$("drawer").classList.add("wide");
+
+		var badges = el("div", { class: "nfe-badges" }, [
+			selo(opts.situacaoSelo[0], opts.situacaoSelo[1]),
+			selo(c.geral.ambiente === "producao" ? "Produção" : "Homologação", c.geral.ambiente === "producao" ? "info" : "neutral"),
+			selo(c.geral.modelo === "67" ? "CT-e OS 67" : "CT-e 57", "neutral"),
+			c.geral.modalLabel !== "—" ? selo(c.geral.modalLabel, "neutral") : null
+		]);
+		var copiarBtn = el("button", { type: "button", class: "secondary small-button", text: "Copiar chave" });
+		copiarBtn.addEventListener("click", async function () {
+			try {
+				await navigator.clipboard.writeText(c.geral.chave);
+				copiarBtn.textContent = "Copiada";
+				setTimeout(function () { copiarBtn.textContent = "Copiar chave"; }, 2000);
+			} catch (e) {}
+		});
+		corpo.appendChild(el("div", { class: "nfe-toolbar" }, [
+			el("div", { class: "nfe-toolbar-left" }, [
+				badges,
+				el("div", { class: "nfe-chave-bar" }, [
+					el("span", { class: "nfe-chave", text: c.geral.chaveFormatada || c.geral.chave }),
+					copiarBtn
+				])
+			]),
+			el("div", { class: "nfe-toolbar-acts" }, opts.acoesTop || [])
+		]));
+		aviso(corpo, "drawer-message");
+		if (opts.feito) message("drawer-message", opts.feito, "ok");
+
+		var tabsDef = [
+			["resumo", "Resumo e Impostos"],
+			["partes", "Participantes"],
+			["carga", "Carga e NF-es (" + c.documentosOriginarios.nfes.length + ")"],
+			["eventos", "Observações e Eventos"]
+		];
+		var tabBar = el("div", { class: "nfe-tabs", role: "tablist", "aria-label": "Seções do CT-e" });
+		var panels = {};
+		function ativarAbaCte(chave) {
+			Array.prototype.slice.call(tabBar.children).forEach(function (b) {
+				b.setAttribute("aria-selected", b.getAttribute("data-nfe-tab") === chave ? "true" : "false");
+			});
+			Object.keys(panels).forEach(function (k) { panels[k].hidden = k !== chave; });
+		}
+		tabsDef.forEach(function (t, i) {
+			var btn = el("button", { type: "button", class: "nfe-tab", role: "tab", "data-nfe-tab": t[0], "aria-selected": i === 0 ? "true" : "false", text: t[1] });
+			btn.addEventListener("click", function () { ativarAbaCte(t[0]); });
+			tabBar.appendChild(btn);
+			var p = el("div", { class: "nfe-panel" });
+			p.hidden = i !== 0;
+			panels[t[0]] = p;
+		});
+		corpo.appendChild(tabBar);
+		Object.keys(panels).forEach(function (k) { corpo.appendChild(panels[k]); });
+
+		// Aba 1: Resumo, Componentes do Frete e Impostos
+		var pRes = panels.resumo;
+		var pr = c.prestacao;
+		var imp = c.impostos;
+		var percurso = [c.geral.inicio && c.geral.inicio.municipio ? c.geral.inicio.municipio + "/" + (c.geral.inicio.uf || "") : null, c.geral.fim && c.geral.fim.municipio ? c.geral.fim.municipio + "/" + (c.geral.fim.uf || "") : null].filter(Boolean).join(" → ");
+		pRes.appendChild(el("div", { class: "nfe-kpis" }, [
+			kpiNfe("Valor total da prestação", dinheiro(pr.vTPrest), pr.vTotDFe !== null ? "vTotDFe: " + dinheiro(pr.vTotDFe) : null, true),
+			kpiNfe("Valor a receber (vRec)", dinheiro(pr.vRec), "Tomador: " + c.geral.tomadorPapel),
+			kpiNfe("Valor da carga", dinheiro(c.carga.vCarga), c.carga.produtoPredominante || null),
+			kpiNfe("ICMS / Tributos", dinheiro(imp.totalTributosDestacados), "Carga s/ frete: " + pct(imp.cargaTributariaPct)),
+			kpiNfe("Tributos aprox. (Lei 12.741)", dinheiro(imp.vTotTrib), "vTotTrib informado")
+		]));
+		pRes.appendChild(el("div", { class: "nfe-sec" }, [
+			el("h3", { text: "Dados gerais do CT-e" }),
+			dados([
+				["CFOP", c.geral.cfop, "mono"],
+				["Natureza da operação", c.geral.naturezaOperacao],
+				["Percurso (Início → Fim)", percurso || null],
+				["Emissão", c.geral.emitidaEm ? date(c.geral.emitidaEm) : null],
+				["Tipo do CT-e", c.geral.tipoCteLabel],
+				["Tipo do serviço", c.geral.tipoServicoLabel],
+				["Modal / Série / Nº", c.geral.modalLabel + " · série " + c.geral.serie + " · nº " + c.geral.numero],
+				["Tomador do serviço", c.geral.tomadorPapel],
+				["Protocolo", c.geral.protocolo ? c.geral.protocolo + (c.geral.autorizadaEm ? " (" + date(c.geral.autorizadaEm) + ")" : "") : null, "mono"],
+				["DigestValue", c.geral.digestValue, "mono"]
+			].concat(opts.dadosExtrasResumo || []))
+		]));
+
+		if (pr.componentes.length > 0) {
+			pRes.appendChild(el("div", { class: "nfe-sec flush" }, [
+				el("h3", { text: "Componentes do valor da prestação" }),
+				el("div", { class: "table-wrap" }, [
+					el("table", { class: "data" }, [
+						el("thead", {}, [el("tr", {}, [el("th", { text: "Componente" }), el("th", { class: "num", text: "Valor" })])]),
+						el("tbody", {}, pr.componentes.map(function (cp) {
+							return el("tr", {}, [el("td", { text: cp.nome }), el("td", { class: "num", text: dinheiro(cp.valor) })]);
+						}))
+					])
+				])
+			]));
+		}
+
+		var tribCteRows = [
+			["ICMS (" + (imp.icms.tipo || "—") + (imp.icms.cst ? " · CST " + imp.icms.cst : "") + ")", imp.icms.vBC, imp.icms.pICMS, imp.icms.vICMS]
+		];
+		if (imp.ibscbs) {
+			tribCteRows.push(["IBS (UF + Mun)", imp.ibscbs.vBC, imp.ibscbs.pIBSUF + imp.ibscbs.pIBSMun, imp.ibscbs.vIBS]);
+			tribCteRows.push(["CBS", imp.ibscbs.vBC, imp.ibscbs.pCBS, imp.ibscbs.vCBS]);
+		}
+		pRes.appendChild(el("div", { class: "nfe-sec flush" }, [
+			el("h3", { text: "Matriz tributária do CT-e" }),
+			el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [
+						el("th", { text: "Tributo" }), el("th", { class: "num", text: "Base" }),
+						el("th", { class: "num", text: "Alíquota" }), el("th", { class: "num", text: "Valor" })
+					])]),
+					el("tbody", {}, tribCteRows.map(function (rw) {
+						return el("tr", {}, [
+							el("td", { text: rw[0] }),
+							el("td", { class: "num", text: rw[1] > 0 ? dinheiro(rw[1]) : "—" }),
+							el("td", { class: "num", text: pct(rw[2]) }),
+							el("td", { class: "num", text: dinheiro(rw[3]) })
+						]);
+					}))
+				])
+			])
+		]));
+
+		var ar = c.analiseRegime;
+		var regFilhos = [
+			el("div", { class: "nfe-regime-head" }, [
+				el("strong", { text: ar.titulo }),
+				ar.regimeConfigurado ? selo(ar.regimeConfigurado, "info") : (ehContador() ? selo("Regime não configurado", "neutral") : el("a", { href: "#configuracao", class: "small", text: "Configurar regime" }))
+			]),
+			el("p", { text: ar.resumo })
+		];
+		if (ar.creditosEstimados) {
+			regFilhos.push(el("div", { class: "nfe-regime-credits" }, [
+				el("span", { class: "nfe-credit-pill" }, [document.createTextNode("Crédito ICMS frete: "), el("strong", { text: dinheiro(ar.creditosEstimados.icms) })]),
+				(ar.creditosEstimados.ibsCbs > 0 ? el("span", { class: "nfe-credit-pill" }, [document.createTextNode("Crédito IBS/CBS: "), el("strong", { text: dinheiro(ar.creditosEstimados.ibsCbs) })]) : null)
+			]));
+			regFilhos.push(el("p", { class: "muted small", text: ar.creditosEstimados.observacao }));
+		}
+		if (ar.alertas && ar.alertas.length > 0) {
+			regFilhos.push(el("ul", { class: "nfe-alerts" }, ar.alertas.map(function (al) { return el("li", { text: al }); })));
+		}
+		pRes.appendChild(el("div", { class: "nfe-regime-box" }, regFilhos));
+
+		// Aba 2: Participantes
+		var pPartes = panels.partes;
+		var cardsPartes = [
+			cardParticipanteCte("Transportadora (Emitente)", c.emitente),
+			cardParticipanteCte("Destinatário", c.destinatario),
+			cardParticipanteCte("Remetente", c.remetente),
+			cardParticipanteCte("Expedidor", c.expedidor),
+			cardParticipanteCte("Recebedor", c.recebedor),
+			cardParticipanteCte("Tomador (Outros)", c.tomadorOutros)
+		].filter(Boolean);
+		pPartes.appendChild(el("div", { class: "nfe-parties" }, cardsPartes));
+
+		// Aba 3: Carga e NF-es transportadas
+		var pCarga = panels.carga;
+		var cargaNodes = [
+			el("h3", { text: "Informações da carga" }),
+			dados([
+				["Valor total da carga", dinheiro(c.carga.vCarga)],
+				["Produto predominante", c.carga.produtoPredominante],
+				["Outras características", c.carga.outrasCaracteristicas]
+			])
+		];
+		if (c.carga.medidas.length > 0) {
+			cargaNodes.push(el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [el("th", { text: "Tipo de medida" }), el("th", { text: "Unidade" }), el("th", { class: "num", text: "Quantidade" })])]),
+					el("tbody", {}, c.carga.medidas.map(function (m) {
+						return el("tr", {}, [el("td", { text: m.tipo }), el("td", { text: m.unidade }), el("td", { class: "num", text: numFmt(m.quantidade, 4) })]);
+					}))
+				])
+			]));
+		}
+		pCarga.appendChild(el("div", { class: "nfe-sec" }, cargaNodes));
+
+		if (c.documentosOriginarios.nfes.length > 0) {
+			pCarga.appendChild(el("div", { class: "nfe-sec flush" }, [
+				el("h3", { text: "NF-es vinculadas a este CT-e (" + c.documentosOriginarios.nfes.length + ")" }),
+				el("div", { class: "table-wrap" }, [
+					el("table", { class: "data" }, [
+						el("thead", {}, [el("tr", {}, [el("th", { text: "Chave de acesso NF-e" }), el("th", { text: "Série / Nº" }), el("th", { text: "" })])]),
+						el("tbody", {}, c.documentosOriginarios.nfes.map(function (ch) {
+							var bCop = el("button", { type: "button", class: "secondary small-button", text: "Copiar" });
+							bCop.addEventListener("click", async function () {
+								try {
+									await navigator.clipboard.writeText(ch);
+									bCop.textContent = "Copiada";
+									setTimeout(function () { bCop.textContent = "Copiar"; }, 2000);
+								} catch (e) {}
+							});
+							return el("tr", {}, [
+								el("td", { class: "mono", text: ch }),
+								el("td", { text: "série " + Number(ch.slice(22, 25)) + " · nº " + Number(ch.slice(25, 34)) }),
+								el("td", {}, [bCop])
+							]);
+						}))
+					])
+				])
+			]));
+		}
+		if (c.documentosOriginarios.outros.length > 0) {
+			pCarga.appendChild(el("div", { class: "nfe-sec flush" }, [
+				el("h3", { text: "Outros documentos transportados" }),
+				el("div", { class: "table-wrap" }, [
+					el("table", { class: "data" }, [
+						el("thead", {}, [el("tr", {}, [el("th", { text: "Tipo" }), el("th", { text: "Número" }), el("th", { class: "num", text: "Valor" })])]),
+						el("tbody", {}, c.documentosOriginarios.outros.map(function (o) {
+							return el("tr", {}, [el("td", { text: o.tipo }), el("td", { class: "mono", text: o.numero || "—" }), el("td", { class: "num", text: o.valor !== null ? dinheiro(o.valor) : "—" })]);
+						}))
+					])
+				])
+			]));
+		}
+
+		// Aba 4: Observações e Eventos
+		var pEv = panels.eventos;
+		if (c.complemento.caracteristicaAdicional || c.complemento.caracteristicaServico || c.complemento.observacoes || c.complemento.infAdFisco) {
+			var obsNodes = [el("h3", { text: "Observações e características" })];
+			obsNodes.push(dados([
+				["Caract. adicional", c.complemento.caracteristicaAdicional],
+				["Caract. serviço", c.complemento.caracteristicaServico]
+			]));
+			if (c.complemento.observacoes) obsNodes.push(el("pre", { class: "nfe-pre", text: c.complemento.observacoes }));
+			if (c.complemento.infAdFisco) obsNodes.push(el("pre", { class: "nfe-pre", text: c.complemento.infAdFisco }));
+			pEv.appendChild(el("div", { class: "nfe-sec" }, obsNodes));
+		}
+		if (opts.montarAbaEventos) opts.montarAbaEventos(pEv);
+	}
+
 	async function abrirRecebida(resumo, tr, feito) {
-		var corpo = abrirDetalhe("NF-e recebida · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), "NF-e nº " + resumo.numero + " · série " + resumo.serie, tr, resumo.xmlDisponivel);
+		var ehCte = resumo.modelo === "cte";
+		var kicker = (ehCte ? "CT-e recebido" : "NF-e recebida") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação");
+		var tituloDoc = (ehCte ? "CT-e nº " : "NF-e nº ") + resumo.numero + " · série " + resumo.serie;
+		var corpo = abrirDetalhe(kicker, tituloDoc, tr, resumo.xmlDisponivel);
 		var d;
 		try {
 			d = await api("GET", "/admin/painel/recebidas/" + encodeURIComponent(resumo.id));
@@ -1225,6 +1474,42 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		var n = d.nota;
 		var s = situacaoDaRecebida(n);
+
+		if (d.analiticoCte) {
+			var btnXmlCte = el("button", { type: "button", class: "secondary small-button", text: "XML do CT-e" });
+			btnXmlCte.addEventListener("click", function () {
+				busy(btnXmlCte, function () { return baixarDe("/admin/recebidas/arquivo?id=" + encodeURIComponent(n.id), n.chaveAcesso + "-cte.xml"); })
+					.catch(function (err) { message("drawer-message", err.message, "error"); });
+			});
+			renderAnaliticoCte(corpo, d.analiticoCte, {
+				situacaoSelo: s,
+				acoesTop: [btnXmlCte],
+				feito: feito,
+				dadosExtrasResumo: [
+					["Papel da empresa", n.papel === "terceiro" ? "Participante (remetente/expedidor/recebedor)" : "Destinatária / Tomadora"],
+					["Chegou ao cofre", date(n.recebidaEm)]
+				],
+				montarAbaEventos: function (pEv) {
+					if (d.eventos.length > 0) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Eventos registrados no CT-e" }),
+							el("ul", { class: "timeline" }, d.eventos.map(function (e) {
+								return el("li", {}, [
+									el("strong", { text: e.descricao || ("Evento " + e.codigo) }),
+									el("span", { class: "sub", text: (e.registradoEm ? date(e.registradoEm) : "") + (e.protocolo ? " · protocolo " + e.protocolo : "") })
+								]);
+							}))
+						]));
+					} else {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Eventos registrados" }),
+							el("p", { class: "muted", text: "Nenhum evento vinculado a este CT-e." })
+						]));
+					}
+				}
+			});
+			return;
+		}
 
 		if (d.analitico) {
 			var btnXml = el("button", { type: "button", class: "secondary small-button", text: "XML da NF-e" });
@@ -2121,9 +2406,9 @@ export const SETUP_JS = String.raw`(function () {
 		var limpo = (cabecalho || "").replace(/<\?xml[^?]*\?>/i, "");
 		var m = /<([A-Za-z0-9_:]+)[\s>]/.exec(limpo);
 		var root = m ? m[1].replace(/^.*:/, "") : "";
-		if (root === "nfeProc") return 0;
+		if (root === "nfeProc" || root === "cteProc") return 0;
 		if (root === "resNFe") return 1;
-		if (root === "procEventoNFe") return 2;
+		if (root === "procEventoNFe" || root === "procEventoCTe") return 2;
 		if (root === "resEvento") return 3;
 		return -1;
 	}
@@ -2152,7 +2437,7 @@ export const SETUP_JS = String.raw`(function () {
 					else ignoradosOutros++;
 				}
 				if (elegiveis.length === 0) {
-					message("rc-import-message", "Nenhum XML de NF-e (nfeProc, resNFe ou evento de NF-e) encontrado" + (ignoradosOutros > 0 ? " (" + ignoradosOutros + " CT-e/outros ignorados)." : "."), "warn");
+					message("rc-import-message", "Nenhum XML de NF-e ou CT-e encontrado" + (ignoradosOutros > 0 ? " (" + ignoradosOutros + " NFS-e/outros ignorados)." : "."), "warn");
 					return;
 				}
 				elegiveis.sort(function (a, b) { return a.prio - b.prio; });
@@ -2176,7 +2461,7 @@ export const SETUP_JS = String.raw`(function () {
 				var tot = { importadas: 0, atualizadas: 0, eventos: 0, jaExistiam: 0, erros: 0 };
 				var itensExibicao = [];
 				for (var l = 0; l < lotes.length; l++) {
-					message("rc-import-message", "Importando lote " + (l + 1) + " de " + lotes.length + " (" + elegiveis.length + " documentos NF-e)…");
+					message("rc-import-message", "Importando lote " + (l + 1) + " de " + lotes.length + " (" + elegiveis.length + " documentos NF-e/CT-e)…");
 					var fd = new FormData();
 					fd.append("ambiente", ambiente);
 					lotes[l].forEach(function (arq) { fd.append("xml", arq, arq.name); });
@@ -2199,7 +2484,7 @@ export const SETUP_JS = String.raw`(function () {
 				if (tot.eventos > 0) partes.push(plural(tot.eventos, "evento", "eventos"));
 				if (tot.jaExistiam > 0) partes.push(tot.jaExistiam + " já cadastrada(s)");
 				if (tot.erros > 0) partes.push(plural(tot.erros, "recusada", "recusadas"));
-				if (ignoradosOutros > 0) partes.push(ignoradosOutros + " CT-e/outros ignorado(s)");
+				if (ignoradosOutros > 0) partes.push(ignoradosOutros + " NFS-e/outros ignorado(s)");
 				var houveMudanca = tot.importadas + tot.atualizadas + tot.eventos > 0;
 				message("rc-import-message", partes.join(" · ") + ".", tot.erros > 0 && !houveMudanca ? "error" : (tot.erros > 0 ? "warn" : "ok"));
 

@@ -293,10 +293,10 @@ export const SETUP_HTML = `<!doctype html>
 				</section>
 				<section class="card" id="rc-import-card">
 					<div class="card-head">
-						<h2>Importar XML de NF-e</h2>
+						<h2>Importar XML de NF-e e CT-e</h2>
 						<span class="badge" data-tone="neutral">Histórico completo em lotes</span>
 					</div>
-					<p class="muted small">Selecione vários arquivos ou uma pasta inteira com XMLs de NF-e (<code>nfeProc</code>, resumos <code>resNFe</code> e eventos <code>procEventoNFe</code>/<code>resEvento</code>). O envio é dividido em lotes automáticos e apenas documentos da empresa titular são importados.</p>
+					<p class="muted small">Selecione vários arquivos ou uma pasta inteira com XMLs de NF-e (<code>nfeProc</code>, <code>resNFe</code>, <code>procEventoNFe</code>, <code>resEvento</code>) e CT-e (<code>cteProc</code>, <code>procEventoCTe</code>). O envio é dividido em lotes automáticos e apenas documentos da empresa titular são importados.</p>
 					<form id="rc-import-form">
 						<div class="filters">
 							<div class="field">
@@ -329,6 +329,8 @@ export const SETUP_HTML = `<!doctype html>
 						<div class="field" data-datas hidden><label for="rc-ate">Até</label><input id="rc-ate" type="date"></div>
 						<div class="field"><label for="rc-situacao">Situação</label>
 							<select id="rc-situacao"><option value="">Todas</option><option value="autorizada">Autorizada</option><option value="cancelada">Cancelada</option><option value="denegada">Denegada</option></select></div>
+						<div class="field"><label for="rc-modelo">Documento</label>
+							<select id="rc-modelo"><option value="">Todos</option><option value="nfe">NF-e (55)</option><option value="cte">CT-e (57/67)</option></select></div>
 						<div class="field"><label for="rc-xml">Arquivo</label>
 							<select id="rc-xml"><option value="">Todos</option><option value="completo">Com o XML completo</option><option value="resumo">Só o resumo</option></select></div>
 						<div class="field"><label for="rc-ambiente">Ambiente</label>

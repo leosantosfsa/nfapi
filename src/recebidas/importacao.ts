@@ -2,7 +2,7 @@
 // `procEventoNFe` e `resEvento`) para o cofre.
 
 import type { Ambiente } from "../fiscal/dados";
-import { EVENTOS_DE_CANCELAMENTO, type LeituraDocumentoImportavel, lerDocumentoImportavel } from "../nfe/distribuicao";
+import { EVENTOS_DE_CANCELAMENTO, type LeituraDocumentoImportavel, lerDocumentoImportavel, modeloDaChave } from "../nfe/distribuicao";
 import type { Manifestacao } from "../nfe/eventos";
 import * as store from "../store";
 import * as banco from "./banco";
@@ -45,6 +45,7 @@ const MANIFESTACOES_POR_CODIGO: Record<string, Manifestacao> = {
 
 const ORDEM_DOCUMENTO: Record<Extract<LeituraDocumentoImportavel, { ok: true }>["tipo"], number> = {
 	nfe: 0,
+	cte: 0,
 	resumo_nfe: 1,
 	evento: 2,
 	resumo_evento: 3,
@@ -169,6 +170,100 @@ export async function importarXmlsRecebidas(
 			continue;
 		}
 
+		if (lido.tipo === "cte") {
+			const raizTitular = certHolder.id.slice(0, 8);
+			const ehTitular = (doc: string | null) => certHolder.kind === "cnpj" && Boolean(doc && doc.length === 14 && doc.slice(0, 8) === raizTitular);
+			const p = lido.participantes;
+			const tomadorDoc =
+				p.tomadorCodigo === "0"
+					? p.remetente
+					: p.tomadorCodigo === "1"
+						? p.expedidor
+						: p.tomadorCodigo === "2"
+							? p.recebedor
+							: p.tomadorCodigo === "3"
+								? p.destinatario
+								: p.tomadorCodigo === "4"
+									? p.tomadorOutros
+									: null;
+			const candidatos = [tomadorDoc, p.destinatario, p.remetente, p.expedidor, p.recebedor, p.tomadorOutros];
+			const docTitular = candidatos.find((c) => ehTitular(c)) ?? null;
+			if (!docTitular) {
+				erros++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "erro",
+					chaveAcesso: lido.nota.chave,
+					codigo: "destinatario_divergente",
+					mensagem: "O CNPJ do certificado instalado não consta como participante neste CT-e.",
+				});
+				continue;
+			}
+			const ehDestinatarioOuTomador = ehTitular(p.destinatario) || ehTitular(tomadorDoc);
+			const existente = await banco.findRecebida(db, lido.ambiente, lido.nota.chave);
+			if (existente && existente.xmlKey !== null) {
+				jaExistiam++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "ja_existia",
+					chaveAcesso: lido.nota.chave,
+					ambiente: lido.ambiente,
+					id: existente.id,
+					mensagem: "CT-e já cadastrado com XML completo.",
+				});
+				continue;
+			}
+			const destino = `${pasta(lido.ambiente, lido.nota.chave)}/cte.xml`;
+			await store.putDocument(db, docs, {
+				key: destino,
+				body: enc.encode(arq.xml).buffer as ArrayBuffer,
+				contentType: "application/xml",
+				meta: { tipo: "recebida_cte", chaveAcesso: lido.nota.chave, origem: "importacao", ambiente: lido.ambiente },
+			});
+			const jaCancelada = await banco.temEvento(db, lido.ambiente, lido.nota.chave, EVENTOS_DE_CANCELAMENTO);
+			const salvo = await banco.salvarRecebida(
+				db,
+				{ docId: docTitular, environment: lido.ambiente, accessKey: lido.nota.chave },
+				{
+					role: ehDestinatarioOuTomador ? "destinatario" : "terceiro",
+					emitDoc: lido.nota.emitente.documento,
+					emitName: lido.nota.emitente.nome,
+					emitIe: lido.nota.emitente.ie,
+					issuedAt: lido.nota.emitidaEm,
+					operation: lido.nota.operacao,
+					value: lido.nota.valor,
+					situation: jaCancelada ? "cancelada" : lido.nota.situacao,
+					protocol: lido.nota.protocolo,
+					authorizedAt: lido.nota.autorizadaEm,
+					xmlKey: destino,
+				},
+				agora,
+			);
+			if (existente) {
+				await db.prepare("UPDATE recebidas SET fiscal = NULL WHERE id = ?").bind(salvo.recebida.id).run();
+				atualizadas++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "atualizada",
+					chaveAcesso: lido.nota.chave,
+					ambiente: lido.ambiente,
+					id: salvo.recebida.id,
+					mensagem: "XML completo do CT-e anexado ao registro.",
+				});
+			} else {
+				importadas++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "importada",
+					chaveAcesso: lido.nota.chave,
+					ambiente: lido.ambiente,
+					id: salvo.recebida.id,
+					mensagem: "CT-e importado com sucesso.",
+				});
+			}
+			continue;
+		}
+
 		if (lido.tipo === "resumo_nfe") {
 			if (certHolder.kind !== "cnpj") {
 				erros++;
@@ -259,6 +354,8 @@ export async function importarXmlsRecebidas(
 			continue;
 		}
 		const destino = `${pasta(nota.environment, ev.chave)}/${lido.tipo === "evento" ? "evento" : "resumo-evento"}-${ev.tpEvento}-${dois(ev.sequencia)}.xml`;
+		const modeloEv = modeloDaChave(ev.chave);
+		const schemaEv = lido.tipo === "evento" ? (modeloEv === "cte" ? "procEventoCTe_v4.00.xsd" : "procEventoNFe_v1.00.xsd") : "resEvento_v1.01.xsd";
 		await store.putDocument(db, docs, {
 			key: destino,
 			body: enc.encode(arq.xml).buffer as ArrayBuffer,
@@ -269,7 +366,7 @@ export async function importarXmlsRecebidas(
 			docId: nota.docId,
 			environment: nota.environment,
 			nsu: null,
-			schema: lido.tipo === "evento" ? "procEventoNFe_v1.00.xsd" : "resEvento_v1.01.xsd",
+			schema: schemaEv,
 			kind: lido.tipo,
 			accessKey: ev.chave,
 			eventType: ev.tpEvento,

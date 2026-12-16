@@ -300,6 +300,11 @@ export function lerNfeImportavel(xml: string): LeituraNfeImportavel {
 	};
 }
 
+export const modeloDaChave = (chave: string): "nfe" | "cte" => {
+	const mod = chave.slice(20, 22);
+	return mod === "57" || mod === "67" ? "cte" : "nfe";
+};
+
 export type LeituraDocumentoImportavel =
 	| {
 			ok: true;
@@ -308,6 +313,20 @@ export type LeituraDocumentoImportavel =
 			nota: DadosDaNota;
 			destinatarioCnpj: string | null;
 			destinatarioCpf: string | null;
+	  }
+	| {
+			ok: true;
+			tipo: "cte";
+			ambiente: Ambiente;
+			nota: DadosDaNota;
+			participantes: {
+				remetente: string | null;
+				expedidor: string | null;
+				recebedor: string | null;
+				destinatario: string | null;
+				tomadorOutros: string | null;
+				tomadorCodigo: string | null;
+			};
 	  }
 	| {
 			ok: true;
@@ -326,7 +345,7 @@ export type LeituraDocumentoImportavel =
 
 /**
  * Lê qualquer documento do histórico de distribuição da NF-e (`nfeProc`, `resNFe`,
- * `procEventoNFe` ou `resEvento`) para importação manual no cofre.
+ * `procEventoNFe`, `resEvento`) e do CT-e (`cteProc`, `procEventoCTe`) para importação no cofre.
  */
 export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel {
 	const raiz = raizDoXml(xml);
@@ -336,6 +355,59 @@ export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel 
 		case "NFe": {
 			const r = lerNfeImportavel(xml);
 			return r.ok ? { ...r, tipo: "nfe" } : r;
+		}
+		case "CTe":
+			return { ok: false, codigo: "xml_sem_protocolo", mensagem: "Envie o XML autorizado com protocolo (cteProc), não o rascunho do CT-e." };
+		case "cteProc": {
+			const inf = primeiro(raiz, "infCte");
+			const chave = (atributo(inf, "Id") ?? "").replace(/^CTe/, "");
+			if (!inf || !CHAVE.test(chave)) {
+				return { ok: false, codigo: "chave_invalida", mensagem: "XML sem chave de acesso válida em infCte." };
+			}
+			const ide = filho(inf, "ide");
+			const mod = texto(ide, "mod") ?? chave.slice(20, 22);
+			if (mod !== "57" && mod !== "67") {
+				return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas CT-e (modelo 57 ou 67) é suportado." };
+			}
+			const tpAmb = texto(ide, "tpAmb");
+			if (tpAmb !== "1" && tpAmb !== "2") {
+				return { ok: false, codigo: "ambiente_invalido", mensagem: "XML de CT-e sem identificação de ambiente (tpAmb) válida." };
+			}
+			const prot = primeiro(filho(raiz, "protCTe"), "infProt");
+			const situacao = situacaoDoProtocolo(texto(prot, "cStat"));
+			if (!prot || !situacao) {
+				return { ok: false, codigo: "xml_sem_protocolo", mensagem: "O CT-e não possui protocolo de autorização/denegação válido em protCTe." };
+			}
+			const emit = filho(inf, "emit");
+			const vPrest = filho(inf, "vPrest");
+			const toma3 = filho(ide, "toma3") ?? filho(ide, "toma03");
+			const toma4 = filho(ide, "toma4") ?? filho(ide, "toma");
+			const tomaCod = texto(toma3, "toma") ?? (toma4 ? "4" : null);
+			const participantes = {
+				remetente: documentoDe(filho(inf, "rem")),
+				expedidor: documentoDe(filho(inf, "exped")),
+				recebedor: documentoDe(filho(inf, "receb")),
+				destinatario: documentoDe(filho(inf, "dest")),
+				tomadorOutros: documentoDe(toma4),
+				tomadorCodigo: tomaCod,
+			};
+			return {
+				ok: true,
+				tipo: "cte",
+				ambiente: tpAmb === "1" ? "producao" : "homologacao",
+				nota: {
+					chave,
+					emitente: { documento: documentoDe(emit), nome: texto(emit, "xNome") ?? null, ie: texto(emit, "IE") ?? null },
+					destinatario: participantes.destinatario,
+					emitidaEm: texto(ide, "dhEmi") ?? null,
+					operacao: "entrada",
+					valor: valor(texto(vPrest, "vTPrest")),
+					situacao,
+					protocolo: texto(prot, "nProt") ?? null,
+					autorizadaEm: texto(prot, "dhRecbto") ?? null,
+				},
+				participantes,
+			};
 		}
 		case "resNFe": {
 			const lido = lerDocumento(xml);
@@ -353,13 +425,44 @@ export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel 
 				return { ok: false, codigo: "xml_invalido", mensagem: "Evento procEventoNFe sem chave ou tipo de evento válido." };
 			}
 			if (lido.chave.slice(20, 22) !== "55") {
-				return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas eventos de NF-e (modelo 55) são vinculados às notas recebidas." };
+				return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas eventos de NF-e (modelo 55) são vinculados aqui." };
 			}
 			const inf = primeiro(filho(raiz, "evento"), "infEvento");
 			const tpAmb = texto(inf, "tpAmb");
 			const ambiente: Ambiente | null = tpAmb === "1" ? "producao" : tpAmb === "2" ? "homologacao" : null;
 			const justificativa = texto(filho(inf, "detEvento"), "xJust") ?? null;
 			return { ok: true, tipo: "evento", ambiente, evento: lido, justificativa };
+		}
+		case "procEventoCTe": {
+			const inf = primeiro(filho(raiz, "eventoCTe"), "infEvento") ?? primeiro(raiz, "infEvento");
+			const ret = primeiro(filho(raiz, "retEventoCTe"), "infEvento") ?? primeiro(filho(raiz, "retEvento"), "infEvento");
+			const chave = texto(inf, "chCTe") ?? "";
+			const tpEvento = texto(inf, "tpEvento") ?? "";
+			const mod = chave.slice(20, 22);
+			if (!CHAVE.test(chave) || (mod !== "57" && mod !== "67") || !/^\d{6}$/.test(tpEvento)) {
+				return { ok: false, codigo: "xml_invalido", mensagem: "Evento procEventoCTe sem chave ou tipo de evento válido." };
+			}
+			const tpAmb = texto(inf, "tpAmb");
+			const ambiente: Ambiente | null = tpAmb === "1" ? "producao" : tpAmb === "2" ? "homologacao" : null;
+			const detEv = filho(inf, "detEvento");
+			const descricao = primeiro(detEv, "descEvento")?.textContent?.trim() || texto(ret, "xEvento") || null;
+			const justificativa = primeiro(detEv, "xJust")?.textContent?.trim() || null;
+			const protocolo = texto(ret, "nProt") ?? primeiro(detEv, "nProt")?.textContent?.trim() ?? null;
+			return {
+				ok: true,
+				tipo: "evento",
+				ambiente,
+				evento: {
+					chave,
+					tpEvento,
+					sequencia: Number(texto(inf, "nSeqEvento") ?? 1) || 1,
+					descricao,
+					em: texto(inf, "dhEvento") ?? null,
+					protocolo,
+					autor: documentoDe(inf),
+				},
+				justificativa,
+			};
 		}
 		case "resEvento": {
 			const lido = lerDocumento(xml);
@@ -371,11 +474,7 @@ export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel 
 			}
 			return { ok: true, tipo: "resumo_evento", ambiente: null, evento: lido, justificativa: null };
 		}
-		case "cteProc":
-		case "CTe":
-		case "procEventoCTe":
-			return { ok: false, codigo: "modelo_nao_suportado", mensagem: "CT-e (modelo 57) não é suportado em Notas recebidas de NF-e." };
 		default:
-			return { ok: false, codigo: "xml_nao_suportado", mensagem: "Arquivo não é NF-e (nfeProc/resNFe) nem evento de NF-e." };
+			return { ok: false, codigo: "xml_nao_suportado", mensagem: "Arquivo não é NF-e (nfeProc/resNFe), CT-e (cteProc) nem evento fiscal suportado." };
 	}
 }

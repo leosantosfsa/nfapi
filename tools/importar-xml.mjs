@@ -50,9 +50,9 @@ function prioridade(filePath) {
 		const txt = buf.toString("utf8", 0, n).replace(/<\?xml[^?]*\?>/i, "");
 		const m = /<([A-Za-z0-9_:]+)[\s>]/.exec(txt);
 		const root = m ? m[1].replace(/^.*:/, "") : "";
-		if (root === "nfeProc") return 0;
+		if (root === "nfeProc" || root === "cteProc") return 0;
 		if (root === "resNFe") return 1;
-		if (root === "procEventoNFe") return 2;
+		if (root === "procEventoNFe" || root === "procEventoCTe") return 2;
 		if (root === "resEvento") return 3;
 		return -1;
 	} finally {
@@ -80,7 +80,7 @@ for (const arq of todos) {
 }
 elegiveis.sort((a, b) => a.prio - b.prio || a.name.localeCompare(b.name));
 
-console.log(`Encontrados ${todos.length} XMLs: ${elegiveis.length} de NF-e/eventos elegíveis, ${ignoradosOutros} de CT-e/NFS-e/outros ignorados.`);
+console.log(`Encontrados ${todos.length} XMLs: ${elegiveis.length} de NF-e/CT-e/eventos elegíveis, ${ignoradosOutros} de NFS-e/outros ignorados.`);
 if (elegiveis.length === 0) process.exit(0);
 
 const lotes = [];
@@ -129,7 +129,7 @@ for (let i = 0; i < lotes.length; i++) {
 	console.log(`Lote ${i + 1}/${lotes.length}: +${json.importadas ?? 0} importadas, +${json.atualizadas ?? 0} atualizadas, +${json.eventos ?? 0} eventos, ${json.jaExistiam ?? 0} já existiam, ${json.erros ?? 0} erros.`);
 }
 
-console.log("\nResumo final:", resumo, `(ignorados CT-e/outros: ${ignoradosOutros})`);
+console.log("\nResumo final:", resumo, `(ignorados NFS-e/outros: ${ignoradosOutros})`);
 if (falhas.length > 0) {
 	console.log("\nPrimeiros erros:");
 	for (const f of falhas.slice(0, 20)) {

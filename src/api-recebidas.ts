@@ -21,6 +21,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { ambienteDoFiltro, autenticar, erro, iso, operacoes, problema } from "./api-nfse";
 import type { AppEnv, Ctx } from "./app";
+import { modeloDaChave } from "./nfe/distribuicao";
 import * as banco from "./recebidas/banco";
 import { importarXmlsRecebidas } from "./recebidas/importacao";
 import { ConfiguracaoInput, ConsultarChaveInput, ManifestacaoInput, ManifestacaoPorChaveInput, SincronizarInput } from "./recebidas/schema";
@@ -45,6 +46,7 @@ export const recebidaJson = (r: banco.Recebida) => {
 	const manifestacoes = (r.extra.manifestacoes ?? []).map(manifestacaoJson);
 	return {
 		id: r.id,
+		modelo: modeloDaChave(r.accessKey),
 		ambiente: r.environment,
 		/** CNPJ do titular (ou da filial) a quem a nota interessa. */
 		cnpj: r.docId,
@@ -141,7 +143,7 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		const depois = inteiro(c.req.query("depois"), 0);
 		const limite = Math.min(Math.max(inteiro(c.req.query("limite"), 50), 1), 200);
 		// Uma a mais que o limite, só para saber se há mais.
-		const lista = await banco.listRecebidas(c.env.DB, { depois, limite: Math.min(limite + 1, 200), environment: ambiente, accessKey: c.req.query("chaveAcesso") || undefined });
+		const lista = await banco.listRecebidas(c.env.DB, { depois, limite: Math.min(limite + 1, 200), environment: ambiente, accessKey: c.req.query("chaveAcesso") || undefined, somenteNfe: true });
 		const pagina = lista.slice(0, limite);
 		return c.json({
 			recebidas: pagina.map(recebidaJson),
@@ -356,14 +358,17 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 	app.get("/admin/recebidas/arquivo", async (c) => {
 		const nota = await banco.getRecebida(c.env.DB, c.req.query("id") ?? "");
 		if (!nota) return recusar(c, 404, "nao_encontrado", "Nota recebida inexistente.");
+		const ehCte = modeloDaChave(nota.accessKey) === "cte";
 		const pdf = c.req.query("tipo") === "danfe";
+		if (pdf && ehCte) return recusar(c, 409, "xml_indisponivel", "O PDF DANFE está disponível apenas para NF-e; baixe o XML do CT-e.");
 		const key = pdf ? nota.xmlKey : (nota.xmlKey ?? nota.summaryKey);
 		const object = key ? await store.getDocument(c.env.DOCS, key) : null;
 		if (!object) return recusar(c, 409, "xml_indisponivel", "O cofre ainda não tem este arquivo.");
 		if (pdf) return danfeDaRecebida(c, nota, await object.text());
+		const sufixo = ehCte ? "cte" : (nota.xmlKey ? "nfe" : "resumo");
 		return c.body(object.body, 200, {
 			"content-type": "application/xml; charset=utf-8",
-			"content-disposition": `attachment; filename="${nota.accessKey}-${nota.xmlKey ? "nfe" : "resumo"}.xml"`,
+			"content-disposition": `attachment; filename="${nota.accessKey}-${sufixo}.xml"`,
 		});
 	});
 }

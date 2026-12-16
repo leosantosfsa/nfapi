@@ -1,8 +1,9 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type AppEnv, createApp } from "../src/app";
-import { montarChave } from "../src/nfe/chave";
+import { digitoVerificador, montarChave } from "../src/nfe/chave";
 import * as recebidasBanco from "../src/recebidas/banco";
+import { analisarXmlCte } from "../src/recebidas/detalhe-cte";
 import { analisarXmlNfe } from "../src/recebidas/detalhe-xml";
 import { SETUP_JS } from "../src/setup/page";
 import * as store from "../src/store";
@@ -17,8 +18,12 @@ const SENHA_BACKUP = "BackupForte#2026!";
 
 const NS = 'xmlns="http://www.portalfiscal.inf.br/nfe"';
 
-function chaveDe(cnpj: string, modelo: "55" | "65", numero: number): string {
-	return montarChave({ cUF: "35", emissao: "2026-12-10", cnpj, modelo, serie: 1, numero, tpEmis: "1", cNF: "12345678" });
+function chaveDe(cnpj: string, modelo: "55" | "65" | "57" | "67", numero: number): string {
+	if (modelo === "55" || modelo === "65") {
+		return montarChave({ cUF: "35", emissao: "2026-12-10", cnpj, modelo, serie: 1, numero, tpEmis: "1", cNF: "12345678" });
+	}
+	const base = `352612${cnpj.padStart(14, "0")}${modelo}007${String(numero).padStart(9, "0")}112345678`;
+	return base + digitoVerificador(base);
 }
 
 function xmlNfeCompleta(opts: {
@@ -434,7 +439,7 @@ describe("importação de XML de NF-e recebidas (Regra 1) e visualizador analít
 		expect(map["passagem.xml"]?.status).toBe("evento");
 		expect(map["propria.xml"]).toMatchObject({ status: "erro", codigo: "emitente_titular" });
 		expect(map["orfao.xml"]).toMatchObject({ status: "erro", codigo: "nota_nao_encontrada" });
-		expect(map["cte.xml"]).toMatchObject({ status: "erro", codigo: "modelo_nao_suportado" });
+		expect(map["cte.xml"]).toMatchObject({ status: "erro", codigo: "chave_invalida" });
 
 		const detRes = await admin(`/admin/painel/recebidas/${map["resumo.xml"]?.id}`);
 		expect(detRes.status).toBe(200);
@@ -454,5 +459,111 @@ describe("importação de XML de NF-e recebidas (Regra 1) e visualizador analít
 		reenvio.append("xml", new File([xmlPassagem], "passagem.xml"));
 		const reBody = (await (await admin("/admin/recebidas/importar", { method: "POST", body: reenvio })).json()) as { jaExistiam: number };
 		expect(reBody.jaExistiam).toBe(2);
+	});
+
+	it("suporta CT-e completo (cteProc) + procEventoCTe, visualizador analítico e isolamento de /v1/nfe-recebidas", async () => {
+		const NS_CTE = 'xmlns="http://www.portalfiscal.inf.br/cte"';
+		const chaveCte = chaveDe(FORNECEDOR, "57", 901);
+		const chaveCteAlheio = chaveDe(FORNECEDOR, "57", 902);
+		const chaveNfeVinc = chaveDe(FORNECEDOR, "55", 905);
+
+		const montarCteXml = (chave: string, destCnpj: string) =>
+			`<cteProc ${NS_CTE} versao="4.00"><CTe ${NS_CTE}><infCte versao="4.00" Id="CTe${chave}">` +
+			`<ide><cUF>35</cUF><CFOP>5932</CFOP><natOp>Prestacao de servico de transporte</natOp><mod>57</mod><serie>7</serie><nCT>901</nCT>` +
+			`<dhEmi>2026-12-10T08:00:00-03:00</dhEmi><tpCTe>0</tpCTe><tpAmb>2</tpAmb><modal>01</modal><tpServ>2</tpServ>` +
+			`<xMunIni>LAURO DE FREITAS</xMunIni><UFIni>BA</UFIni><xMunFim>SALVADOR</xMunFim><UFFim>BA</UFFim><toma3><toma>1</toma></toma3></ide>` +
+			`<compl><xCaracAd>Redespacho</xCaracAd><xObs>Carga fragil</xObs></compl>` +
+			`<emit><CNPJ>${FORNECEDOR}</CNPJ><xNome>Transportadora Express Ltda</xNome><IE>070150133</IE><CRT>3</CRT></emit>` +
+			`<rem><CNPJ>34693883000184</CNPJ><xNome>Remetente Ltda</xNome></rem>` +
+			`<exped><CNPJ>${FILIAL_TESTE}</CNPJ><xNome>Expedidor Filial</xNome></exped>` +
+			`<dest><CNPJ>${destCnpj}</CNPJ><xNome>Destinatario Titular</xNome></dest>` +
+			`<vPrest><vTPrest>150.00</vTPrest><vRec>150.00</vRec><Comp><xNome>VALOR FRETE</xNome><vComp>130.00</vComp></Comp><Comp><xNome>ICMS</xNome><vComp>20.00</vComp></Comp></vPrest>` +
+			`<imp><vTotTrib>20.00</vTotTrib><ICMS><ICMSOutraUF><CST>90</CST><vBCOutraUF>150.00</vBCOutraUF><pICMSOutraUF>12.00</pICMSOutraUF><vICMSOutraUF>18.00</vICMSOutraUF></ICMSOutraUF></ICMS>` +
+			`<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>132.00</vBC><gIBS><gIBSUF><pIBSUF>0.10</pIBSUF><vIBSUF>0.13</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.00</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.13</vIBS></gIBS><gCBS><pCBS>0.90</pCBS><vCBS>1.19</vCBS></gCBS></gIBSCBS></IBSCBS></imp>` +
+			`<infCTeNorm><infCarga><vCarga>2500.00</vCarga><proPred>CAIXA</proPred><infQ><cUnid>01</cUnid><tpMed>PESO BRUTO</tpMed><qCarga>12.5000</qCarga></infQ></infCarga>` +
+			`<infDoc><infNFe><chave>${chaveNfeVinc}</chave></infNFe></infDoc></infCTeNorm>` +
+			`</infCte></CTe><protCTe versao="4.00"><infProt><tpAmb>2</tpAmb><chCTe>${chave}</chCTe><dhRecbto>2026-12-10T08:01:00-03:00</dhRecbto><nProt>123456789012345</nProt><cStat>100</cStat></infProt></protCTe></cteProc>`;
+
+		const cteXml = montarCteXml(chaveCte, CNPJ_TESTE);
+		const parsedCte = analisarXmlCte(cteXml, { regime: "lucro_real", crt: "3", anexoSimples: null, aliquotaEfetiva: null, atualizadoEm: "2026-12-16T00:00:00Z" });
+		expect(parsedCte).not.toBeNull();
+		expect(parsedCte?.geral.modelo).toBe("57");
+		expect(parsedCte?.prestacao.vTPrest).toBe(150);
+		expect(parsedCte?.prestacao.componentes).toHaveLength(2);
+		expect(parsedCte?.impostos.icms.vICMS).toBe(18);
+		expect(parsedCte?.impostos.ibscbs?.vIBS).toBe(0.13);
+		expect(parsedCte?.documentosOriginarios.nfes).toEqual([chaveNfeVinc]);
+		expect(parsedCte?.analiseRegime.creditosEstimados?.icms).toBe(18);
+
+		// Instala certificado e cria chave de API para validar /v1/nfe-recebidas
+		const pfxForm = new FormData();
+		pfxForm.append("pfx", new File([pfxModerno()], "a1.pfx"));
+		pfxForm.append("password", SENHA_TESTE);
+		expect((await admin("/admin/certificate", { method: "POST", body: pfxForm })).status).toBe(200);
+		const chRes = await admin("/admin/chaves", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ nome: "ERP", escopo: "homologacao" }) });
+		const apiKey = ((await chRes.json()) as { chave: { valor: string } }).chave.valor;
+
+		const evMdfe =
+			`<procEventoCTe ${NS_CTE} versao="4.00"><eventoCTe ${NS_CTE} versao="4.00"><infEvento Id="ID310610${chaveCte}001">` +
+			`<cOrgao>29</cOrgao><tpAmb>2</tpAmb><CNPJ>${FORNECEDOR}</CNPJ><chCTe>${chaveCte}</chCTe><dhEvento>2026-12-10T09:00:00-03:00</dhEvento>` +
+			`<tpEvento>310610</tpEvento><nSeqEvento>001</nSeqEvento><detEvento versaoEvento="4.00"><evCTeAutorizadoMDFe><descEvento>MDF-e Autorizado</descEvento><MDFe><nProt>923260006734748</nProt></MDFe></evCTeAutorizadoMDFe></detEvento>` +
+			`</infEvento></eventoCTe></procEventoCTe>`;
+		const evCanc =
+			`<procEventoCTe ${NS_CTE} versao="4.00"><eventoCTe ${NS_CTE} versao="4.00"><infEvento Id="ID110111${chaveCte}001">` +
+			`<cOrgao>35</cOrgao><tpAmb>2</tpAmb><CNPJ>${FORNECEDOR}</CNPJ><chCTe>${chaveCte}</chCTe><dhEvento>2026-12-10T10:00:00-03:00</dhEvento>` +
+			`<tpEvento>110111</tpEvento><nSeqEvento>001</nSeqEvento><detEvento versaoEvento="4.00"><evCancCTe><descEvento>Cancelamento</descEvento><xJust>Frete cancelado</xJust></evCancCTe></detEvento>` +
+			`</infEvento></eventoCTe><retEventoCTe versao="4.00"><infEvento><cStat>135</cStat><nProt>1352600000888</nProt></infEvento></retEventoCTe></procEventoCTe>`;
+		const cteAlheioXml =
+			`<cteProc ${NS_CTE} versao="4.00"><CTe ${NS_CTE}><infCte versao="4.00" Id="CTe${chaveCteAlheio}">` +
+			`<ide><mod>57</mod><tpAmb>2</tpAmb></ide><emit><CNPJ>${FORNECEDOR}</CNPJ></emit><dest><CNPJ>${OUTRO_CNPJ}</CNPJ></dest><vPrest><vTPrest>90.00</vTPrest></vPrest>` +
+			`</infCte></CTe><protCTe versao="4.00"><infProt><cStat>100</cStat></infProt></protCTe></cteProc>`;
+
+		const lote = new FormData();
+		lote.append("xml", new File([evMdfe], "mdfe.xml"));
+		lote.append("xml", new File([evCanc], "canc-cte.xml"));
+		lote.append("xml", new File([cteXml], "cte-titular.xml"));
+		lote.append("xml", new File([cteAlheioXml], "cte-alheio.xml"));
+
+		const impRes = await admin("/admin/recebidas/importar", { method: "POST", body: lote });
+		expect(impRes.status).toBe(200);
+		const imp = (await impRes.json()) as { importadas: number; eventos: number; erros: number; itens: Array<{ arquivo: string; status: string; codigo?: string; id?: string }> };
+		expect(imp.importadas).toBe(1);
+		expect(imp.eventos).toBe(2);
+		expect(imp.erros).toBe(1);
+
+		const map = Object.fromEntries(imp.itens.map((i) => [i.arquivo, i]));
+		expect(map["cte-titular.xml"]?.status).toBe("importada");
+		expect(map["mdfe.xml"]?.status).toBe("evento");
+		expect(map["canc-cte.xml"]?.status).toBe("evento");
+		expect(map["cte-alheio.xml"]).toMatchObject({ status: "erro", codigo: "destinatario_divergente" });
+
+		// Filtro por modelo no painel
+		const listCte = (await (await admin("/admin/painel/recebidas?modelo=cte")).json()) as { itens: Array<{ modelo: string; chaveAcesso: string }> };
+		expect(listCte.itens.map((i) => [i.modelo, i.chaveAcesso])).toEqual([["cte", chaveCte]]);
+		const listNfe = (await (await admin("/admin/painel/recebidas?modelo=nfe")).json()) as { itens: unknown[] };
+		expect(listNfe.itens).toHaveLength(0);
+
+		// /v1/nfe-recebidas não vaza CT-es
+		const v1Res = await app.request(ORIGIN + "/v1/nfe-recebidas", { headers: { authorization: `Bearer ${apiKey}` } }, env);
+		expect(((await v1Res.json()) as { recebidas: unknown[] }).recebidas).toHaveLength(0);
+
+		// Detalhe analítico + eventos + download XML do CT-e
+		const cteId = map["cte-titular.xml"]?.id as string;
+		const detCte = (await (await admin(`/admin/painel/recebidas/${cteId}`)).json()) as {
+			nota: { modelo: string; situacao: string };
+			analitico: unknown;
+			analiticoCte: { documentosOriginarios: { nfes: string[] } } | null;
+			eventos: Array<{ codigo: string; descricao: string | null }>;
+		};
+		expect(detCte.nota.modelo).toBe("cte");
+		expect(detCte.nota.situacao).toBe("cancelada");
+		expect(detCte.analitico).toBeNull();
+		expect(detCte.analiticoCte?.documentosOriginarios.nfes).toEqual([chaveNfeVinc]);
+		expect(detCte.eventos.map((e) => e.codigo).sort()).toEqual(["110111", "310610"]);
+
+		const dlXml = await admin(`/admin/recebidas/arquivo?id=${cteId}`);
+		expect(dlXml.status).toBe(200);
+		expect(dlXml.headers.get("content-disposition")).toContain(`${chaveCte}-cte.xml`);
+		expect((await admin(`/admin/recebidas/arquivo?id=${cteId}&tipo=danfe`)).status).toBe(409);
 	});
 });

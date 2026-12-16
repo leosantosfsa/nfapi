@@ -121,6 +121,23 @@ describe("resumo fiscal", () => {
 			tpEvento: "110110", sequencia: 2, descricao: "Carta de Correcao", dataHora: "2026-12-05T15:00:00-03:00",
 			protocolo: "129261005762348", detalhe: "Corrigido peso bruto",
 		});
+
+		const cteXml =
+			`<cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00"><CTe><infCte Id="CTe123">` +
+			`<ide><CFOP>5932</CFOP><natOp>Transporte rodoviario</natOp><dhEmi>2026-12-05T16:00:00-03:00</dhEmi></ide>` +
+			`<dest><CNPJ>62863396000158</CNPJ><xNome>Empresa</xNome><enderDest><UF>BA</UF></enderDest></dest>` +
+			`<vPrest><vTPrest>120.50</vTPrest></vPrest>` +
+			`<imp><ICMS><ICMSOutraUF><vICMSOutraUF>14.46</vICMSOutraUF></ICMSOutraUF></ICMS>` +
+			`<IBSCBS><gIBSCBS><gIBS><gIBSUF><vIBSUF>0.12</vIBSUF></gIBSUF></gIBS><gCBS><vCBS>1.08</vCBS></gCBS></gIBSCBS></IBSCBS></imp>` +
+			`</infCte></CTe></cteProc>`;
+		expect(resumoFiscal(cteXml)).toEqual({
+			tipoOperacao: "entrada",
+			natureza: "Transporte rodoviario",
+			cfops: [{ cfop: "5932", valor: 120.5 }],
+			valores: { ...VALORES_ZERADOS, total: 120.5, frete: 120.5, icms: 14.46, ibs: 0.12, cbs: 1.08 },
+			destinatario: { documento: "62863396000158", nome: "Empresa", uf: "BA" },
+			emitidaEm: "2026-12-05T16:00:00-03:00",
+		});
 	});
 
 	it("soma os valores campo a campo, em centavos", () => {

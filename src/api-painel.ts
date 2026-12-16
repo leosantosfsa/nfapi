@@ -9,8 +9,9 @@ import type { AppEnv, Ctx } from "./app";
 import { filho, primeiro, raizDoXml, texto } from "./danfe/leitura";
 import * as banco from "./emissao/banco";
 import type { Ambiente } from "./fiscal/dados";
-import type { SituacaoRecebida } from "./nfe/distribuicao";
+import { type SituacaoRecebida, modeloDaChave } from "./nfe/distribuicao";
 import * as recebidas from "./recebidas/banco";
+import { analisarXmlCte } from "./recebidas/detalhe-cte";
 import { analisarXmlNfe } from "./recebidas/detalhe-xml";
 import * as store from "./store";
 
@@ -182,6 +183,8 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 	app.get("/admin/painel/recebidas", async (c) => {
 		const situacao = c.req.query("situacao");
 		const xml = c.req.query("xml");
+		const modeloRaw = c.req.query("modelo");
+		const modelo = modeloRaw === "nfe" || modeloRaw === "cte" ? modeloRaw : undefined;
 		const p = pagina(c);
 		const r = await recebidas.buscarRecebidas(
 			c.env.DB,
@@ -191,6 +194,7 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 				environment: ambiente(c.req.query("ambiente")),
 				situation: situacao && SITUACOES_RECEBIDAS.has(situacao) ? (situacao as SituacaoRecebida) : undefined,
 				xml: xml === "completo" || xml === "resumo" ? xml : undefined,
+				modelo,
 				busca: c.req.query("busca"),
 			},
 			p,
@@ -206,7 +210,10 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 			store.getRegimeTributario(c.env.DB),
 			nota.xmlKey ? store.getDocument(c.env.DOCS, nota.xmlKey) : Promise.resolve(null),
 		]);
-		const analitico = xmlObj ? analisarXmlNfe(await xmlObj.text(), regime, "recebida") : null;
+		const xmlTexto = xmlObj ? await xmlObj.text() : null;
+		const ehCte = modeloDaChave(nota.accessKey) === "cte";
+		const analitico = xmlTexto && !ehCte ? analisarXmlNfe(xmlTexto, regime, "recebida") : null;
+		const analiticoCte = xmlTexto && ehCte ? analisarXmlCte(xmlTexto, regime) : null;
 		return c.json({
 			nota: recebidaJson(nota),
 			eventos: eventos.map((d) => ({
@@ -218,6 +225,7 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 				autor: d.detail.autor ?? null,
 			})),
 			analitico,
+			analiticoCte,
 			regimeTributario: regime,
 		});
 	});

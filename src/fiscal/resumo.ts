@@ -193,11 +193,43 @@ function daNfse(raiz: No): ResumoFiscal {
 	};
 }
 
-/** Resumo fiscal do XML de uma NF-e, NFC-e (com ou sem protocolo) ou NFS-e; null quando o XML não é uma nota. */
+function daCte(inf: No): ResumoFiscal {
+	const ide = filho(inf, "ide");
+	const vPrest = filho(inf, "vPrest");
+	const imp = filho(inf, "imp");
+	const icmsNo = primeiroFilhoElemento(filho(imp, "ICMS"));
+	const ibsCbsNo = filho(imp, "IBSCBS");
+	const gIbsCbs = filho(ibsCbsNo, "gIBSCBS") ?? ibsCbsNo;
+	const ibsCbs = somarIbsCbsNo(gIbsCbs);
+	const dest = filho(inf, "dest");
+	const d = quem(dest);
+	const cfop = texto(ide, "CFOP");
+	const total = n(vPrest, "vTPrest");
+	const vIcms = n(icmsNo, "vICMS") || n(icmsNo, "vICMSOutraUF") || n(icmsNo, "vICMSSTRet");
+	return {
+		tipoOperacao: "entrada",
+		natureza: texto(ide, "natOp") ?? null,
+		cfops: cfop ? [{ cfop, valor: total }] : [],
+		valores: {
+			...VALORES_ZERADOS,
+			total,
+			frete: total,
+			icms: vIcms,
+			ibs: ibsCbs.ibs,
+			cbs: ibsCbs.cbs,
+		},
+		destinatario: d ? { ...d, uf: texto(filho(dest, "enderDest"), "UF") ?? null } : null,
+		emitidaEm: texto(ide, "dhEmi") ?? null,
+	};
+}
+
+/** Resumo fiscal do XML de uma NF-e, NFC-e, CT-e ou NFS-e; null quando o XML não é uma nota. */
 export function resumoFiscal(xml: string): ResumoFiscal | null {
 	const raiz = raizDoXml(xml);
 	const inf = primeiro(raiz, "infNFe");
 	if (inf) return daNfe(inf);
+	const cte = primeiro(raiz, "infCte");
+	if (cte) return daCte(cte);
 	if (raiz && (primeiro(raiz, "infNFSe") || primeiro(raiz, "infDPS"))) return daNfse(raiz);
 	return null;
 }
