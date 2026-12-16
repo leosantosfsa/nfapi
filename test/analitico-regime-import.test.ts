@@ -938,4 +938,188 @@ describe("importação de XML de NF-e recebidas (Regra 1) e visualizador analít
 		};
 		expect(emFinal.itens.find((i) => i.chaveAcesso === chaveAdnEmit)?.situacao).toBe("cancelada");
 	});
+
+	it("atualiza consultas /v1 (recebidas ?modelo=, /danfe em NFS-e, /distribuicao/:tipo, exportação e OpenAPI)", async () => {
+		const pfx = await pfxModerno();
+		const formCert = new FormData();
+		formCert.set("pfx", new Blob([pfx], { type: "application/x-pkcs12" }), "cert.p12");
+		formCert.set("password", SENHA_TESTE);
+		expect((await admin("/admin/certificate", { method: "POST", body: formCert })).status).toBe(200);
+
+		const chHomRes = await admin("/admin/chaves", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ nome: "Integração ERP", escopo: "homologacao" }),
+		});
+		const chFullRes = await admin("/admin/chaves", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ nome: "Integração Completa", escopo: "completo" }),
+		});
+		const apiHom = ((await chHomRes.json()) as { chave: { valor: string } }).chave.valor;
+		const apiFull = ((await chFullRes.json()) as { chave: { valor: string } }).chave.valor;
+
+		const chaveNfeRec = chaveDe(FORNECEDOR, "55", 201);
+		const chaveCteRec = chaveDe(FORNECEDOR, "57", 202);
+		const chaveNfseRec = `292740822${FORNECEDOR}000000000077726121234567891`;
+
+		const xmlNfeRec = xmlNfeCompleta({ chave: chaveNfeRec, tpAmb: "2" });
+		const xmlCteRec =
+			`<cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00"><CTe><infCte Id="CTe${chaveCteRec}" versao="4.00">` +
+			`<ide><cUF>35</cUF><CFOP>6353</CFOP><natOp>TRANSPORTE</natOp><mod>57</mod><serie>3</serie><nCT>202</nCT><dhEmi>2026-12-15T10:00:00-03:00</dhEmi><tpAmb>2</tpAmb><modal>01</modal><tpServ>0</tpServ></ide>` +
+			`<emit><CNPJ>${FORNECEDOR}</CNPJ><xNome>Transportadora Query SA</xNome><enderEmit><UF>SP</UF></enderEmit></emit>` +
+			`<rem><CNPJ>${FORNECEDOR}</CNPJ><xNome>Remetente</xNome></rem>` +
+			`<dest><CNPJ>${CNPJ_TESTE}</CNPJ><xNome>Destinatario</xNome><enderDest><UF>SP</UF></enderDest></dest>` +
+			`<vPrest><vTPrest>180.00</vTPrest><vRec>180.00</vRec></vPrest>` +
+			`<imp><ICMS><ICMS00><CST>00</CST><vBC>180.00</vBC><pICMS>12.00</pICMS><vICMS>21.60</vICMS></ICMS00></ICMS></imp>` +
+			`</infCte></CTe><protCTe versao="4.00"><infProt><tpAmb>2</tpAmb><chCTe>${chaveCteRec}</chCTe><dhRecbto>2026-12-15T10:01:00-03:00</dhRecbto><nProt>135260000077777</nProt><cStat>100</cStat></infProt></protCTe></cteProc>`;
+		const xmlNfseRec =
+			`<?xml version="1.0" encoding="utf-8"?>` +
+			`<NFSe versao="1.00" xmlns="http://www.sped.fazenda.gov.br/nfse">` +
+			`<infNFSe Id="NFS${chaveNfseRec}">` +
+			`<xLocEmi>Salvador</xLocEmi><xLocPrestacao>Salvador</xLocPrestacao><nNFSe>777</nNFSe>` +
+			`<cLocIncid>2927408</cLocIncid><xLocIncid>Salvador</xLocIncid><xTribNac>14.01.01 - Manutencao</xTribNac>` +
+			`<verAplic>SefinNacional_1.4.0</verAplic><ambGer>2</ambGer><tpEmis>1</tpEmis><procEmi>1</procEmi>` +
+			`<cStat>100</cStat><dhProc>2026-12-15T14:30:00-03:00</dhProc><nDFSe>555444</nDFSe>` +
+			`<emit><CNPJ>${FORNECEDOR}</CNPJ><xNome>Prestador Query Ltda</xNome><enderNac><xLgr>Av Tancredo Neves</xLgr><nro>500</nro><xBairro>Caminho das Arvores</xBairro><cMun>2927408</cMun><UF>BA</UF><CEP>41820021</CEP></enderNac></emit>` +
+			`<valores><vBC>250.00</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>12.50</vISSQN><vTotalRet>0.00</vTotalRet><vLiq>250.00</vLiq></valores>` +
+			`<DPS versao="1.00"><infDPS Id="DPS29274082${FORNECEDOR}009000000000000777">` +
+			`<tpAmb>2</tpAmb><dhEmi>2026-12-15T14:29:00-03:00</dhEmi><verAplic>InterNF</verAplic><serie>900</serie><nDPS>777</nDPS><dCompet>2026-12-15</dCompet><tpEmit>1</tpEmit><cLocEmi>2927408</cLocEmi>` +
+			`<prest><CNPJ>${FORNECEDOR}</CNPJ></prest>` +
+			`<toma><CNPJ>${CNPJ_TESTE}</CNPJ><xNome>Tomador Teste SA</xNome></toma>` +
+			`<serv><locPrest><cLocPrestacao>2927408</cLocPrestacao></locPrest><cServ><cTribNac>140101</cTribNac><xDescServ>Suporte</xDescServ></cServ></serv>` +
+			`<valores><vServPrest><vServ>250.00</vServ></vServPrest></valores>` +
+			`</infDPS></DPS></infNFSe></NFSe>`;
+
+		const lote = new FormData();
+		lote.append("xml", new File([xmlNfeRec], "nfe.xml"));
+		lote.append("xml", new File([xmlCteRec], "cte.xml"));
+		lote.append("xml", new File([xmlNfseRec], "nfse.xml"));
+		expect((await admin("/admin/recebidas/importar", { method: "POST", body: lote })).status).toBe(200);
+
+		const getV1 = (path: string, key = apiFull) =>
+			app.request(ORIGIN + path, { headers: { authorization: `Bearer ${key}` } }, env);
+
+		// /v1/nfe-recebidas preserva padrão só NF-e e aceita ?modelo=cte|nfse|todos
+		const v1Padrao = (await (await getV1("/v1/nfe-recebidas")).json()) as { recebidas: Array<{ id: string; modelo: string }> };
+		expect(v1Padrao.recebidas.map((r) => r.modelo)).toEqual(["nfe"]);
+
+		const v1Cte = (await (await getV1("/v1/nfe-recebidas?modelo=cte")).json()) as { recebidas: Array<{ id: string; modelo: string }> };
+		expect(v1Cte.recebidas.map((r) => r.modelo)).toEqual(["cte"]);
+
+		const v1Nfse = (await (await getV1("/v1/nfe-recebidas?modelo=nfse")).json()) as { recebidas: Array<{ id: string; modelo: string; numero: number; serie: number }> };
+		expect(v1Nfse.recebidas.map((r) => [r.modelo, r.serie, r.numero])).toEqual([["nfse", 900, 777]]);
+
+		const v1Todos = (await (await getV1("/v1/nfe-recebidas?modelo=todos")).json()) as { recebidas: Array<{ modelo: string }> };
+		expect(v1Todos.recebidas.map((r) => r.modelo).sort()).toEqual(["cte", "nfe", "nfse"]);
+
+		expect((await getV1("/v1/nfe-recebidas?modelo=invalido")).status).toBe(400);
+
+		// /v1/nfe-recebidas/:id/danfe gera DANFSe em PDF para NFS-e e devolve 409 para CT-e
+		const pdfNfse = await getV1(`/v1/nfe-recebidas/${v1Nfse.recebidas[0]?.id}/danfe`);
+		expect(pdfNfse.status).toBe(200);
+		expect(new TextDecoder().decode(new Uint8Array(await pdfNfse.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+		expect((await getV1(`/v1/nfe-recebidas/${v1Cte.recebidas[0]?.id}/danfe`)).status).toBe(409);
+
+		// /v1/distribuicao + POST /v1/distribuicao/:tipo/sincronizar
+		const mockTransport: Transport = {
+			async transmit(req) {
+				const tls = { protocol: "TLSv1.2", cipher: null, peerIssuer: null };
+				if (req.url.includes("cte.fazenda.gov.br")) {
+					const body =
+						`<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body>` +
+						`<cteDistDFeInteresseResponse xmlns="http://www.portalfiscal.inf.br/cte/wsdl/CTeDistribuicaoDFe"><cteDistDFeInteresseResult>` +
+						`<retDistDFeInt xmlns="http://www.portalfiscal.inf.br/cte" versao="1.00"><cStat>137</cStat><xMotivo>Nenhum documento localizado</xMotivo><ultNSU>000000000000000</ultNSU><maxNSU>000000000000000</maxNSU></retDistDFeInt>` +
+						`</cteDistDFeInteresseResult></cteDistDFeInteresseResponse></soap:Body></soap:Envelope>`;
+					return { status: 200, headers: { "content-type": "application/soap+xml" }, bodyB64: textoParaBase64(body), tls, ms: 5 };
+				}
+				if (req.url.includes("adn.producaorestrita.nfse.gov.br")) {
+					return {
+						status: 200,
+						headers: { "content-type": "application/json" },
+						bodyB64: textoParaBase64(JSON.stringify({ StatusProcessamento: "NENHUM_DOCUMENTO_LOCALIZADO", LoteDFe: [] })),
+						tls,
+						ms: 5,
+					};
+				}
+				throw new Error(`URL inesperada: ${req.url}`);
+			},
+		};
+		app = createApp(() => mockTransport);
+
+		expect((await admin("/admin/distribuicao/cte", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ambiente: "homologacao", uf: "SP", consultaAutomatica: false }) })).status).toBe(200);
+		expect((await admin("/admin/distribuicao/nfse", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ambiente: "homologacao", uf: "BA", consultaAutomatica: false }) })).status).toBe(200);
+
+		const v1Dist = (await (await getV1("/v1/distribuicao")).json()) as { distribuicoes: unknown[]; distribuicoesCte: unknown[]; distribuicoesNfse: unknown[] };
+		expect(v1Dist.distribuicoesCte).toHaveLength(1);
+		expect(v1Dist.distribuicoesNfse).toHaveLength(1);
+
+		const syncCte = await app.request(
+			ORIGIN + "/v1/distribuicao/cte/sincronizar",
+			{ method: "POST", headers: { authorization: `Bearer ${apiHom}`, "content-type": "application/json" }, body: JSON.stringify({ ambiente: "homologacao" }) },
+			env,
+		);
+		expect(syncCte.status).toBe(200);
+		expect(((await syncCte.json()) as { consultou: boolean }).consultou).toBe(true);
+
+		const syncProdBloq = await app.request(
+			ORIGIN + "/v1/distribuicao/nfse/sincronizar",
+			{ method: "POST", headers: { authorization: `Bearer ${apiHom}`, "content-type": "application/json" }, body: JSON.stringify({ ambiente: "producao" }) },
+			env,
+		);
+		expect(syncProdBloq.status).toBe(403);
+
+		// Exportação separa -nfe.xml, -cte.xml e -nfse.xml e corrige série/número na planilha Recebidas
+		const expRes = await app.request(
+			ORIGIN + "/v1/exportacoes",
+			{
+				method: "POST",
+				headers: { authorization: `Bearer ${apiFull}`, "content-type": "application/json" },
+				body: JSON.stringify({ ambiente: "homologacao", de: "2026-12-01", ate: "2026-12-31", incluir: ["recebidas"] }),
+			},
+			env,
+		);
+		expect(expRes.status).toBe(201);
+		const exp = (await expRes.json()) as { situacao: string; partes: Array<{ url: string }>; planilha: { url: string } };
+		expect(exp.situacao).toBe("pronta");
+
+		const lerZip = async (buf: Uint8Array) => {
+			const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+			const fim = buf.length - 22;
+			const saida: Record<string, string> = {};
+			let p = v.getUint32(fim + 16, true);
+			for (let i = 0; i < v.getUint16(fim + 10, true); i++) {
+				const [metodo, comp, tamNome, local] = [v.getUint16(p + 10, true), v.getUint32(p + 20, true), v.getUint16(p + 28, true), v.getUint32(p + 42, true)];
+				const nome = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + tamNome));
+				const inicio = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+				const corpo = buf.slice(inicio, inicio + comp);
+				const dados = metodo === 8 ? await new Response(new Blob([corpo]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer() : corpo;
+				saida[nome] = new TextDecoder().decode(dados);
+				p += 46 + tamNome;
+			}
+			return saida;
+		};
+
+		const zipArq = await lerZip(new Uint8Array(await (await app.request(exp.partes[0]!.url, {}, env)).arrayBuffer()));
+		expect(Object.keys(zipArq)).toEqual(
+			expect.arrayContaining([`recebidas/${chaveNfeRec}-nfe.xml`, `recebidas/${chaveCteRec}-cte.xml`, `recebidas/${chaveNfseRec}-nfse.xml`]),
+		);
+
+		const xlsx = await lerZip(new Uint8Array(await (await app.request(exp.planilha.url, {}, env)).arrayBuffer()));
+		expect(xlsx["xl/worksheets/sheet1.xml"]).toContain('<t xml:space="preserve">Documento</t>');
+		expect(xlsx["xl/worksheets/sheet1.xml"]).toContain('<t xml:space="preserve">NFS-e</t>');
+		expect(xlsx["xl/worksheets/sheet1.xml"]).toContain('<t xml:space="preserve">900</t>');
+		expect(xlsx["xl/worksheets/sheet1.xml"]).toContain('<t xml:space="preserve">777</t>');
+		expect(xlsx["xl/worksheets/sheet1.xml"]).not.toContain('<t xml:space="preserve">000</t>');
+
+		// /v1/openapi.json e /admin/painel/resumo atualizados
+		const spec = (await (await app.request(ORIGIN + "/v1/openapi.json", {}, env)).json()) as { info: { title: string }; paths: Record<string, unknown> };
+		expect(spec.info.title).toBe("InterNF");
+		expect(Object.keys(spec.paths)).toEqual(
+			expect.arrayContaining(["/v1/nfse/{id}/danfse", "/v1/nfe/{id}/carta-correcao/{sequencia}/pdf", "/v1/distribuicao/{tipo}/sincronizar"]),
+		);
+		const resumoPainel = (await (await admin("/admin/painel/resumo")).json()) as { distribuicoesCte: unknown[]; distribuicoesNfse: unknown[] };
+		expect(resumoPainel.distribuicoesCte).toHaveLength(1);
+		expect(resumoPainel.distribuicoesNfse).toHaveLength(1);
+	});
 });

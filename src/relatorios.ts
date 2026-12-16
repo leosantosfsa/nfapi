@@ -9,6 +9,7 @@ import type { AppEnv } from "./app";
 import type { EmissionStatus, Kind } from "./emissao/banco";
 import type { Ambiente } from "./fiscal/dados";
 import { type ResumoFiscal, VALORES_ZERADOS, type ValoresFiscais, resumoFiscal, somarValores } from "./fiscal/resumo";
+import { modeloDaChave } from "./nfe/distribuicao";
 import * as store from "./store";
 
 type Row = Record<string, unknown>;
@@ -116,6 +117,7 @@ export async function emitidasDoPeriodo(db: D1Database, p: Periodo): Promise<Not
 
 export interface NotaRecebida {
 	id: string;
+	modelo: "nfe" | "cte" | "nfse";
 	accessKey: string;
 	role: "destinatario" | "terceiro";
 	situation: string | null;
@@ -125,6 +127,8 @@ export interface NotaRecebida {
 	emitDoc: string | null;
 	emitName: string | null;
 	protocol: string | null;
+	numeroNfse: string | null;
+	serieNfse: string | null;
 	summaryKey: string | null;
 	xmlKey: string | null;
 	manifestacoes: { tipo: string; documentKey: string | null }[];
@@ -143,12 +147,30 @@ export async function recebidasDoPeriodo(db: D1Database, p: Periodo): Promise<No
 			.bind(p.environment, p.de, p.ate, salto)
 			.all<Row>();
 		for (const r of results) {
-			const extra = JSON.parse((r.extra as string | null) ?? "{}") as { manifestacoes?: { tipo: string; documentKey: string | null }[] };
+			const extra = JSON.parse((r.extra as string | null) ?? "{}") as {
+				manifestacoes?: { tipo: string; documentKey: string | null }[];
+				numeroNfse?: string | null;
+				serieNfse?: string | null;
+			};
+			const accessKey = r.access_key as string;
 			saida.push({
-				id: r.id as string, accessKey: r.access_key as string, role: r.role as NotaRecebida["role"], situation: (r.situation as string | null) ?? null,
-				issuedAt: (r.issued_at as string | null) ?? null, day: r.dia as string, value: (r.value as number | null) ?? null,
-				emitDoc: (r.emit_doc as string | null) ?? null, emitName: (r.emit_name as string | null) ?? null, protocol: (r.protocol as string | null) ?? null,
-				summaryKey: (r.summary_key as string | null) ?? null, xmlKey: (r.xml_key as string | null) ?? null, manifestacoes: extra.manifestacoes ?? [], fiscal: lerFiscal(r.fiscal),
+				id: r.id as string,
+				modelo: modeloDaChave(accessKey),
+				accessKey,
+				role: r.role as NotaRecebida["role"],
+				situation: (r.situation as string | null) ?? null,
+				issuedAt: (r.issued_at as string | null) ?? null,
+				day: r.dia as string,
+				value: (r.value as number | null) ?? null,
+				emitDoc: (r.emit_doc as string | null) ?? null,
+				emitName: (r.emit_name as string | null) ?? null,
+				protocol: (r.protocol as string | null) ?? null,
+				numeroNfse: extra.numeroNfse ?? null,
+				serieNfse: extra.serieNfse ?? null,
+				summaryKey: (r.summary_key as string | null) ?? null,
+				xmlKey: (r.xml_key as string | null) ?? null,
+				manifestacoes: extra.manifestacoes ?? [],
+				fiscal: lerFiscal(r.fiscal),
 			});
 		}
 		if (results.length < 1000) return saida;

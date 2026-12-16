@@ -224,6 +224,7 @@ const EmissaoNfse = {
 	type: "object",
 	properties: {
 		id: texto,
+		modelo: { type: "string", enum: ["nfe", "cte", "nfse"] },
 		ambiente: AMBIENTE,
 		referencia: textoOuNulo,
 		serie: texto,
@@ -339,6 +340,7 @@ const NotaRecebida = {
 	description: "NF-e que outra empresa emitiu e que interessa ao titular do cofre. Nasce do resumo entregue pelo Ambiente Nacional e ganha o XML completo depois da manifestação do destinatário.",
 	properties: {
 		id: texto,
+		modelo: { type: "string", enum: ["nfe", "cte", "nfse"] },
 		ambiente: AMBIENTE,
 		cnpj: { type: "string", description: "CNPJ do titular (ou da filial) a quem a nota interessa." },
 		chaveAcesso: texto,
@@ -403,6 +405,33 @@ const Distribuicao = {
 			description:
 				"Documentos que ficaram para trás e que o cofre ainda vai buscar um a um, sozinho, a cerca de 12 por hora. Acontece quando outro sistema (o do contador, por exemplo) consulta o mesmo CNPJ: o Ambiente Nacional recusa a consulta do cofre (656) e devolve o NSU em que o outro parou. Zero no uso normal.",
 		},
+	},
+};
+const DistribuicaoExtra = {
+	type: "object",
+	description: "Estado da consulta complementar de CT-e (SEFAZ Nacional) ou NFS-e Nacional (ADN).",
+	properties: {
+		tipo: { type: "string", enum: ["cte", "nfse"] },
+		cnpj: texto,
+		ambiente: AMBIENTE,
+		uf: texto,
+		consultaAutomatica: { type: "boolean" },
+		ultimoNsu: inteiro,
+		maiorNsu: inteiro,
+		ultimaConsulta: { type: ["string", "null"], format: "date-time" },
+		proximaConsulta: { type: ["string", "null"], format: "date-time" },
+		bloqueada: { type: "boolean" },
+		mensagem: { type: ["object", "null"], properties: { codigo: texto, descricao: texto } },
+	},
+};
+const SincronizacaoExtra = {
+	type: "object",
+	properties: {
+		consultou: { type: "boolean" },
+		lotes: inteiro,
+		documentos: inteiro,
+		notasNovas: inteiro,
+		distribuicao: ref("DistribuicaoExtra"),
 	},
 };
 const Sincronizacao = {
@@ -514,6 +543,7 @@ const Exportacao = {
 	description: "Exportação dos XML de um período, com a planilha de resumo.",
 	properties: {
 		id: texto,
+		modelo: { type: "string", enum: ["nfe", "cte", "nfse"] },
 		ambiente: AMBIENTE,
 		periodo: { type: "object", properties: { de: texto, ate: texto } },
 		incluir: { type: "array", items: { type: "string", enum: [...TIPOS] } },
@@ -574,7 +604,7 @@ function rotasRelatorios(): Json {
 				summary: "Totais do período: por situação, dia, CFOP, natureza e destinatário, com os impostos",
 				description:
 					"Os impostos (inclusive IBS, CBS e Imposto Seletivo), o CFOP e a natureza vêm dos XML arquivados. O cofre os lê na primeira vez e guarda; veja `notasPorLer`. " +
-					"Das notas recebidas, só entram nos impostos as que já têm o XML completo. IBS e CBS da NFS-e ainda não são lidos.",
+					"Das notas recebidas, só entram nos impostos as que já têm o XML completo.",
 				parameters: periodoNaConsulta,
 				responses: { "200": resposta("O relatório.", ref("Relatorio")), ...erros(400, 401, 403) },
 			},
@@ -636,12 +666,16 @@ function rotasRecebidas(): Json {
 		"/v1/nfe-recebidas": {
 			get: {
 				tags,
-				summary: "Lista as NF-e recebidas, na ordem da sequência de leitura",
+				summary: "Lista documentos recebidos (NF-e por padrão, ou CT-e / NFS-e via ?modelo=)",
 				description:
-					"Notas que outras empresas emitiram contra o CNPJ do titular, baixadas pelo cofre do Ambiente Nacional. " +
-					"Para acompanhar, guarde `ultimaSequencia` e passe em `?depois=`: a mesma nota volta a aparecer quando muda (o XML completo chegou, foi cancelada, foi manifestada). " +
-					"Ler esta lista não consulta o governo; quem consulta é o cofre, no ritmo que o Ambiente Nacional permite.",
-				parameters: cursorDeLeitura,
+					"Notas que outras empresas emitiram contra o CNPJ do titular (NF-e via Ambiente Nacional, CT-e via CTeDistribuicaoDFe, NFS-e Nacional via ADN ou XML importado). " +
+					"Por padrão lista apenas NF-e (modelo 55); informe `?modelo=cte`, `?modelo=nfse` ou `?modelo=todos` para incluir CT-e e NFS-e. " +
+					"Para acompanhar, guarde `ultimaSequencia` e passe em `?depois=`: o mesmo documento volta a aparecer quando muda. " +
+					"Ler esta lista não consulta o governo; quem consulta é o cofre, no ritmo permitido.",
+				parameters: [
+					...cursorDeLeitura,
+					{ name: "modelo", in: "query", schema: { type: "string", enum: ["nfe", "cte", "nfse", "todos"], default: "nfe" }, description: "Filtro por modelo de documento. Omitido = somente `nfe` (compatibilidade)." },
+				],
 				responses: { "200": resposta("Notas.", paginaDe("recebidas", nota)), ...erros(400, 401) },
 			},
 		},
@@ -673,10 +707,10 @@ function rotasRecebidas(): Json {
 		"/v1/nfe-recebidas/{id}/danfe": {
 			get: {
 				tags,
-				summary: "DANFE da nota recebida, em PDF",
-				description: "Gerado a partir do XML completo, sem logotipo (o do cofre é o do titular, não o do emitente da nota). Nota cancelada sai com a marca de cancelada.",
+				summary: "DANFE / DANFSe da nota recebida, em PDF",
+				description: "Gerado a partir do XML completo para NF-e (DANFE) e NFS-e Nacional (DANFSe), sem logotipo. Nota cancelada sai com a marca de cancelada. Para CT-e retorna 409 xml_indisponivel (baixe o XML).",
 				parameters: [idRecebida],
-				responses: { "200": pdf("O DANFE, em A4."), ...erros(401, 404, 409) },
+				responses: { "200": pdf("O DANFE ou DANFSe, em A4."), ...erros(401, 404, 409) },
 			},
 		},
 		"/v1/nfe-recebidas/{id}/manifestar": {
@@ -703,9 +737,29 @@ function rotasRecebidas(): Json {
 		"/v1/distribuicao": {
 			get: {
 				tags,
-				summary: "Estado da consulta das notas recebidas",
-				description: "Uma entrada por CNPJ e ambiente configurados pelo emitente. Lista vazia: as notas recebidas não foram configuradas na tela do cofre.",
-				responses: { "200": resposta("Estado.", { type: "object", properties: { distribuicoes: { type: "array", items: ref("Distribuicao") } } }), ...erros(401) },
+				summary: "Estado da consulta das notas e documentos recebidos (NF-e, CT-e e NFS-e ADN)",
+				description: "Uma entrada por CNPJ e ambiente configurados pelo emitente na tela do cofre para NF-e (`distribuicoes`), CT-e (`distribuicoesCte`) e NFS-e Nacional (`distribuicoesNfse`).",
+				responses: {
+					"200": resposta("Estado.", {
+						type: "object",
+						properties: {
+							distribuicoes: { type: "array", items: ref("Distribuicao") },
+							distribuicoesCte: { type: "array", items: ref("DistribuicaoExtra") },
+							distribuicoesNfse: { type: "array", items: ref("DistribuicaoExtra") },
+						},
+					}),
+					...erros(401),
+				},
+			},
+		},
+		"/v1/distribuicao/{tipo}/sincronizar": {
+			post: {
+				tags,
+				summary: "Consulta SEFAZ DF-e (CT-e) ou ADN (NFS-e Nacional) agora",
+				description: "Executa a sincronização complementar de CT-e ou NFS-e Nacional para o CNPJ do titular quando a janela de espera já venceu.",
+				parameters: [{ name: "tipo", in: "path", required: true, schema: { type: "string", enum: ["cte", "nfse"] }, description: "Tipo de distribuição complementar (`cte` ou `nfse`)." }],
+				requestBody: corpo(esquema(SincronizarInput), { ambiente: "homologacao" }),
+				responses: { "200": resposta("Resultado da sincronização.", ref("SincronizacaoExtra")), ...erros(400, 401, 403, 404, 409, 422, 502) },
 			},
 		},
 		"/v1/distribuicao/sincronizar": {
@@ -856,6 +910,14 @@ function rotasNfe(doc: "nfe" | "nfce", nome: string, pedido: string, exemplo: un
 				responses: { "200": xmlDoEvento, ...erros(401, 404) },
 			},
 		};
+		rotas[`${base}/{id}/carta-correcao/{sequencia}/pdf`] = {
+			get: {
+				tags,
+				summary: "DACCE da Carta de Correção em PDF (A4)",
+				parameters: [id, { name: "sequencia", in: "path", required: true, schema: { type: "integer", minimum: 1, maximum: 20 }, description: "Número da carta, de 1 até `cartasCorrecao`." }],
+				responses: { "200": pdf("O DACCE, em A4."), ...erros(401, 404, 409) },
+			},
+		};
 		rotas[`${base}/{id}/carta-correcao`] = {
 			post: {
 				tags,
@@ -875,11 +937,11 @@ export function contratoOpenApi(): Json {
 	return {
 		openapi: "3.1.0",
 		info: {
-			title: "Cofre NFapi",
+			title: "InterNF",
 			version: VAULT_VERSION,
 			description:
-				"API de emissão de notas fiscais do cofre NFapi, que roda na conta Cloudflare do emitente. " +
-				"Todas as chamadas levam uma chave de API criada na tela /setup do cofre. " +
+				"API de emissão, distribuição DF-e e consulta de documentos fiscais do InterNF (cofre próprio na conta Cloudflare ou servidor Node do emitente). " +
+				"Todas as chamadas levam uma chave de API criada na tela /setup. " +
 				"O cofre não calcula imposto: o sistema que chama informa bases, alíquotas e valores; o cofre numera, monta o XML, soma os totais, assina, transmite e arquiva. " +
 				"Erros vêm sempre como `{ \"erro\": { \"codigo\", \"mensagem\" } }`.",
 			license: { name: "MIT" },
@@ -903,6 +965,7 @@ export function contratoOpenApi(): Json {
 			},
 			"/v1/nfse/{id}": { get: { tags: ["NFS-e"], summary: "Consulta a emissão", parameters: [id], responses: { "200": resposta("A emissão.", nfse), ...erros(401, 404) } } },
 			"/v1/nfse/{id}/xml": { get: { tags: ["NFS-e"], summary: "Baixa o XML da NFS-e", parameters: [id], responses: { "200": xml, ...erros(401, 404) } } },
+			"/v1/nfse/{id}/danfse": { get: { tags: ["NFS-e"], summary: "DANFSe da NFS-e Nacional em PDF (A4)", parameters: [id], responses: { "200": pdf("O DANFSe."), ...erros(401, 404, 409) } } },
 			"/v1/nfse/{id}/cancelamento/xml": {
 				get: { tags: ["NFS-e"], summary: "Baixa o XML do evento de cancelamento", parameters: [id], responses: { "200": xmlDoEvento, ...erros(401, 404) } },
 			},
@@ -1043,7 +1106,9 @@ export function contratoOpenApi(): Json {
 				ManifestacaoRegistrada,
 				DocumentoDistribuido,
 				Distribuicao,
+				DistribuicaoExtra,
 				Sincronizacao,
+				SincronizacaoExtra,
 				NotaEmitida,
 				ValoresFiscais,
 				Relatorio,

@@ -145,10 +145,15 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		if (chave instanceof Response) return chave;
 		const ambiente = ambienteDoFiltro(c);
 		if (ambiente === null) return erro(c, 400, "requisicao_invalida", 'O filtro "ambiente" aceita homologacao ou producao.');
+		const modeloRaw = c.req.query("modelo");
+		const modelo = modeloRaw === undefined || modeloRaw === ""
+			? "nfe"
+			: (modeloRaw === "nfe" || modeloRaw === "cte" || modeloRaw === "nfse" || modeloRaw === "todos" ? modeloRaw : null);
+		if (!modelo) return erro(c, 400, "requisicao_invalida", 'O filtro "modelo" aceita nfe, cte, nfse ou todos.');
 		const depois = inteiro(c.req.query("depois"), 0);
 		const limite = Math.min(Math.max(inteiro(c.req.query("limite"), 50), 1), 200);
 		// Uma a mais que o limite, só para saber se há mais.
-		const lista = await banco.listRecebidas(c.env.DB, { depois, limite: Math.min(limite + 1, 200), environment: ambiente, accessKey: c.req.query("chaveAcesso") || undefined, somenteNfe: true });
+		const lista = await banco.listRecebidas(c.env.DB, { depois, limite: Math.min(limite + 1, 200), environment: ambiente, accessKey: c.req.query("chaveAcesso") || undefined, modelo });
 		const pagina = lista.slice(0, limite);
 		return c.json({
 			recebidas: pagina.map(recebidaJson),
@@ -196,8 +201,11 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		if (chave instanceof Response) return chave;
 		const nota = await banco.getRecebida(c.env.DB, c.req.param("id"));
 		if (!nota) return inexistente(c);
+		const modelo = modeloDaChave(nota.accessKey);
+		if (modelo === "cte") return erro(c, 409, "xml_indisponivel", "O PDF não está disponível para CT-e; baixe o XML.");
 		const object = nota.xmlKey ? await store.getDocument(c.env.DOCS, nota.xmlKey) : null;
 		if (!object) return erro(c, 409, "xml_indisponivel", "O DANFE precisa do XML completo, liberado depois da manifestação do destinatário.");
+		if (modelo === "nfse") return danfseDaRecebida(c, nota, await object.text());
 		return danfeDaRecebida(c, nota, await object.text());
 	});
 
@@ -231,7 +239,12 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 	app.get("/v1/distribuicao", async (c) => {
 		const chave = await autenticar(c);
 		if (chave instanceof Response) return chave;
-		return c.json({ distribuicoes: (await banco.listCursores(c.env.DB)).map((d) => distribuicaoJson(d)) });
+		const [cursoresNfe, extras] = await Promise.all([banco.listCursores(c.env.DB), listCursoresExtra(c.env.DB)]);
+		return c.json({
+			distribuicoes: cursoresNfe.map((d) => distribuicaoJson(d)),
+			distribuicoesCte: extras.filter((d) => d.tipo === "cte").map((d) => distribuicaoExtraJson(d)),
+			distribuicoesNfse: extras.filter((d) => d.tipo === "nfse").map((d) => distribuicaoExtraJson(d)),
+		});
 	});
 
 	app.post("/v1/distribuicao/sincronizar", async (c) => {
@@ -247,6 +260,31 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		const r = await sincronizar(c.env.DB, ops, cursor);
 		if ("ok" in r) return falhou(c, r);
 		return c.json(sincronizacaoJson(r));
+	});
+
+	app.post("/v1/distribuicao/:tipo/sincronizar", async (c) => {
+		const chave = await autenticar(c);
+		if (chave instanceof Response) return chave;
+		const tipo = c.req.param("tipo");
+		if (tipo !== "cte" && tipo !== "nfse") return erro(c, 404, "nao_encontrado", "Tipo de distribuição desconhecido.");
+		const input = SincronizarInput.safeParse(await c.req.json().catch(() => ({})));
+		if (!input.success) return erro(c, 400, "requisicao_invalida", problema(input.error));
+		if (chave.scope === "homologacao" && input.data.ambiente !== "homologacao") return somenteHomologacao(c);
+		const ops = await operacoes(c, makeTransport(c.env), `chave:${chave.id}`);
+		if (ops instanceof Response) return ops;
+		const cnpj = cnpjDoTitular(ops, input.data.cnpj);
+		if (!cnpj) return erro(c, 422, "emitente_divergente", "A consulta é do titular do certificado (CNPJ) ou de uma filial de mesma raiz.");
+		const cursor = await getCursorExtra(c.env.DB, tipo, cnpj, input.data.ambiente);
+		if (!cursor) return erro(c, 409, "distribuicao_nao_configurada", "Configure esta consulta na tela /setup antes de sincronizar.");
+		const r = await sincronizarDfeExtra(c.env.DB, c.env.DOCS, ops, cursor);
+		if ("ok" in r) return erro(c, r.status, r.codigo, r.mensagem);
+		return c.json({
+			consultou: r.consultou,
+			lotes: r.lotes,
+			documentos: r.documentos,
+			notasNovas: r.notasNovas,
+			distribuicao: distribuicaoExtraJson(r.cursor),
+		});
 	});
 
 	app.post("/v1/distribuicao/consultar-chave", async (c) => {
@@ -462,6 +500,6 @@ async function danfseDaRecebida(c: C, nota: banco.Recebida, xml: string) {
 		});
 	} catch (err) {
 		if (!(err instanceof DanfseError)) throw err;
-		return c.json({ error: { code: "xml_indisponivel", message: err.message } }, 409);
+		return c.json(c.req.path.startsWith("/v1/") ? { erro: { codigo: "xml_indisponivel", mensagem: err.message } } : { error: { code: "xml_indisponivel", message: err.message } }, 409);
 	}
 }

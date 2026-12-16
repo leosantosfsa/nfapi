@@ -150,11 +150,19 @@ function abaDeEmitidas(notas: NotaEmitida[]): Aba {
 	};
 }
 
+const MODELO_RECEBIDA_NOME = { nfe: "NF-e", cte: "CT-e", nfse: "NFS-e" } as const;
+
+const serieRecebidaDe = (n: NotaRecebida) =>
+	n.modelo === "nfse" ? (n.serieNfse ?? "") : String(Number(n.accessKey.slice(22, 25)));
+
+const numeroRecebidoDe = (n: NotaRecebida) =>
+	n.modelo === "nfse" ? (n.numeroNfse ?? (String(Number(n.accessKey.slice(23, 36)) || "") || "")) : String(Number(n.accessKey.slice(25, 34)));
+
 function abaDeRecebidas(notas: NotaRecebida[]): Aba {
 	return {
 		nome: "Recebidas",
 		colunas: [
-			{ titulo: "Série", tipo: "texto", largura: 8 }, { titulo: "Número", tipo: "texto", largura: 10 }, { titulo: "Chave de acesso", tipo: "texto", largura: 48 },
+			{ titulo: "Documento", tipo: "texto", largura: 11 }, { titulo: "Série", tipo: "texto", largura: 8 }, { titulo: "Número", tipo: "texto", largura: 10 }, { titulo: "Chave de acesso", tipo: "texto", largura: 52 },
 			{ titulo: "Emissão", tipo: "texto", largura: 17 }, { titulo: "Situação", tipo: "texto", largura: 13 }, { titulo: "Emitente", tipo: "texto", largura: 36 },
 			{ titulo: "CNPJ", tipo: "texto", largura: 17 }, { titulo: "Papel da empresa", tipo: "texto", largura: 16 }, { titulo: "Manifestação", tipo: "texto", largura: 28 },
 			{ titulo: "Arquivo", tipo: "texto", largura: 14 }, { titulo: "Natureza", tipo: "texto", largura: 28 }, { titulo: "CFOP", tipo: "texto", largura: 12 },
@@ -165,8 +173,8 @@ function abaDeRecebidas(notas: NotaRecebida[]): Aba {
 		linhas: notas.map((n) => {
 			const ultima = n.manifestacoes[n.manifestacoes.length - 1];
 			return [
-				String(Number(n.accessKey.slice(22, 25))), String(Number(n.accessKey.slice(25, 34))), n.accessKey, dataHora(n.issuedAt), SITUACOES[n.situation ?? ""] ?? n.situation,
-				n.emitName, n.emitDoc ?? n.accessKey.slice(6, 20), n.role === "terceiro" ? "Terceiro" : "Destinatária", ultima ? (MANIFESTACOES[ultima.tipo] ?? ultima.tipo) : null,
+				MODELO_RECEBIDA_NOME[n.modelo], serieRecebidaDe(n), numeroRecebidoDe(n), n.accessKey, dataHora(n.issuedAt), SITUACOES[n.situation ?? ""] ?? n.situation,
+				n.emitName, n.emitDoc ?? (n.modelo === "nfse" ? null : n.accessKey.slice(6, 20)), n.role === "terceiro" ? "Terceiro" : "Destinatária", ultima ? (MANIFESTACOES[ultima.tipo] ?? ultima.tipo) : null,
 				n.xmlKey ? "XML completo" : "Só o resumo", n.fiscal?.natureza ?? null, cfopsDe(n.fiscal), n.value,
 				...impostosDe(n.fiscal),
 				n.protocol,
@@ -208,7 +216,7 @@ async function abaDeItens(env: AppEnv, emitidas: NotaEmitida[], recebidas: NotaR
 		}
 	}
 	for (const n of recebidas) {
-		if (n.xmlKey) {
+		if (n.xmlKey && n.modelo === "nfe") {
 			fontes.push({
 				origem: "Recebida",
 				modelo: "NF-e",
@@ -395,7 +403,8 @@ async function montar(env: AppEnv, exp: Exportacao): Promise<{ entradas: Entrada
 	const chavesRecebidas = new Set<string>();
 	for (const n of recebidas) {
 		chavesRecebidas.add(n.accessKey);
-		if (n.xmlKey) entradas.push({ caminho: `recebidas/${n.accessKey}-nfe.xml`, chave: n.xmlKey });
+		const sufixo = n.modelo === "cte" ? "cte" : n.modelo === "nfse" ? "nfse" : "nfe";
+		if (n.xmlKey) entradas.push({ caminho: `recebidas/${n.accessKey}-${sufixo}.xml`, chave: n.xmlKey });
 		else if (n.summaryKey) entradas.push({ caminho: `recebidas/resumos/${n.accessKey}-resumo.xml`, chave: n.summaryKey });
 		else continue;
 		contar("recebidas");

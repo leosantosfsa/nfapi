@@ -1,9 +1,9 @@
 {
 	"openapi": "3.1.0",
 	"info": {
-		"title": "Cofre NFapi",
+		"title": "InterNF",
 		"version": "0.11.4",
-		"description": "API de emissão de notas fiscais do cofre NFapi, que roda na conta Cloudflare do emitente. Todas as chamadas levam uma chave de API criada na tela /setup do cofre. O cofre não calcula imposto: o sistema que chama informa bases, alíquotas e valores; o cofre numera, monta o XML, soma os totais, assina, transmite e arquiva. Erros vêm sempre como `{ \"erro\": { \"codigo\", \"mensagem\" } }`.",
+		"description": "API de emissão, distribuição DF-e e consulta de documentos fiscais do InterNF (cofre próprio na conta Cloudflare ou servidor Node do emitente). Todas as chamadas levam uma chave de API criada na tela /setup. O cofre não calcula imposto: o sistema que chama informa bases, alíquotas e valores; o cofre numera, monta o XML, soma os totais, assina, transmite e arquiva. Erros vêm sempre como `{ \"erro\": { \"codigo\", \"mensagem\" } }`.",
 		"license": {
 			"name": "MIT"
 		}
@@ -951,6 +951,99 @@
 					},
 					"404": {
 						"description": "Emissão inexistente.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Falha inesperada do cofre (erro_interno). Pode ser repetido; com referência, a repetição é segura.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "O cofre não está pronto para atender (cofre_nao_configurado): a instalação não foi concluída.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/v1/nfe/{id}/carta-correcao/{sequencia}/pdf": {
+			"get": {
+				"tags": [
+					"NF-e"
+				],
+				"summary": "DACCE da Carta de Correção em PDF (A4)",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Id da emissão no cofre."
+					},
+					{
+						"name": "sequencia",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 20
+						},
+						"description": "Número da carta, de 1 até `cartasCorrecao`."
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "O DACCE, em A4.",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Chave de API ausente, inválida ou revogada.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Emissão inexistente.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Conflito: referência em andamento, referência reenviada com outro conteúdo, certificado ausente ou nota em situação que não permite a operação.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -2065,8 +2158,8 @@
 				"tags": [
 					"NF-e recebidas"
 				],
-				"summary": "Lista as NF-e recebidas, na ordem da sequência de leitura",
-				"description": "Notas que outras empresas emitiram contra o CNPJ do titular, baixadas pelo cofre do Ambiente Nacional. Para acompanhar, guarde `ultimaSequencia` e passe em `?depois=`: a mesma nota volta a aparecer quando muda (o XML completo chegou, foi cancelada, foi manifestada). Ler esta lista não consulta o governo; quem consulta é o cofre, no ritmo que o Ambiente Nacional permite.",
+				"summary": "Lista documentos recebidos (NF-e por padrão, ou CT-e / NFS-e via ?modelo=)",
+				"description": "Notas que outras empresas emitiram contra o CNPJ do titular (NF-e via Ambiente Nacional, CT-e via CTeDistribuicaoDFe, NFS-e Nacional via ADN ou XML importado). Por padrão lista apenas NF-e (modelo 55); informe `?modelo=cte`, `?modelo=nfse` ou `?modelo=todos` para incluir CT-e e NFS-e. Para acompanhar, guarde `ultimaSequencia` e passe em `?depois=`: o mesmo documento volta a aparecer quando muda. Ler esta lista não consulta o governo; quem consulta é o cofre, no ritmo permitido.",
 				"parameters": [
 					{
 						"name": "depois",
@@ -2103,6 +2196,21 @@
 						"schema": {
 							"type": "string"
 						}
+					},
+					{
+						"name": "modelo",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"nfe",
+								"cte",
+								"nfse",
+								"todos"
+							],
+							"default": "nfe"
+						},
+						"description": "Filtro por modelo de documento. Omitido = somente `nfe` (compatibilidade)."
 					}
 				],
 				"responses": {
@@ -2487,8 +2595,8 @@
 				"tags": [
 					"NF-e recebidas"
 				],
-				"summary": "DANFE da nota recebida, em PDF",
-				"description": "Gerado a partir do XML completo, sem logotipo (o do cofre é o do titular, não o do emitente da nota). Nota cancelada sai com a marca de cancelada.",
+				"summary": "DANFE / DANFSe da nota recebida, em PDF",
+				"description": "Gerado a partir do XML completo para NF-e (DANFE) e NFS-e Nacional (DANFSe), sem logotipo. Nota cancelada sai com a marca de cancelada. Para CT-e retorna 409 xml_indisponivel (baixe o XML).",
 				"parameters": [
 					{
 						"name": "id",
@@ -2502,7 +2610,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "O DANFE, em A4.",
+						"description": "O DANFE ou DANFSe, em A4.",
 						"content": {
 							"application/pdf": {
 								"schema": {
@@ -2820,8 +2928,8 @@
 				"tags": [
 					"NF-e recebidas"
 				],
-				"summary": "Estado da consulta das notas recebidas",
-				"description": "Uma entrada por CNPJ e ambiente configurados pelo emitente. Lista vazia: as notas recebidas não foram configuradas na tela do cofre.",
+				"summary": "Estado da consulta das notas e documentos recebidos (NF-e, CT-e e NFS-e ADN)",
+				"description": "Uma entrada por CNPJ e ambiente configurados pelo emitente na tela do cofre para NF-e (`distribuicoes`), CT-e (`distribuicoesCte`) e NFS-e Nacional (`distribuicoesNfse`).",
 				"responses": {
 					"200": {
 						"description": "Estado.",
@@ -2834,6 +2942,18 @@
 											"type": "array",
 											"items": {
 												"$ref": "#/components/schemas/Distribuicao"
+											}
+										},
+										"distribuicoesCte": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/DistribuicaoExtra"
+											}
+										},
+										"distribuicoesNfse": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/DistribuicaoExtra"
 											}
 										}
 									}
@@ -2853,6 +2973,160 @@
 					},
 					"500": {
 						"description": "Falha inesperada do cofre (erro_interno). Pode ser repetido; com referência, a repetição é segura.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "O cofre não está pronto para atender (cofre_nao_configurado): a instalação não foi concluída.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/v1/distribuicao/{tipo}/sincronizar": {
+			"post": {
+				"tags": [
+					"NF-e recebidas"
+				],
+				"summary": "Consulta SEFAZ DF-e (CT-e) ou ADN (NFS-e Nacional) agora",
+				"description": "Executa a sincronização complementar de CT-e ou NFS-e Nacional para o CNPJ do titular quando a janela de espera já venceu.",
+				"parameters": [
+					{
+						"name": "tipo",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"cte",
+								"nfse"
+							]
+						},
+						"description": "Tipo de distribuição complementar (`cte` ou `nfse`)."
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"ambiente": {
+										"default": "homologacao",
+										"type": "string",
+										"enum": [
+											"homologacao",
+											"producao"
+										]
+									},
+									"cnpj": {
+										"description": "Filial a consultar; padrão: o titular do certificado.",
+										"type": "string",
+										"pattern": "^[0-9A-Z]{12}\\d{2}$"
+									}
+								}
+							},
+							"example": {
+								"ambiente": "homologacao"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Resultado da sincronização.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/SincronizacaoExtra"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Pedido inválido. `erro.mensagem` aponta o campo.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Chave de API ausente, inválida ou revogada.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "A chave só opera em homologação.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Emissão inexistente.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Conflito: referência em andamento, referência reenviada com outro conteúdo, certificado ausente ou nota em situação que não permite a operação.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "Recusado pelo governo ou barrado pelo cofre antes de transmitir. Com rejeição, o corpo traz a emissão e as mensagens (cStat e xMotivo).",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Falha inesperada do cofre (erro_interno). Pode ser repetido; com referência, a repetição é segura.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "Sem resposta conclusiva do governo. Repita o pedido com a mesma referência: o cofre consulta antes de reenviar.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -3496,7 +3770,7 @@
 					"Relatórios e exportação"
 				],
 				"summary": "Totais do período: por situação, dia, CFOP, natureza e destinatário, com os impostos",
-				"description": "Os impostos (inclusive IBS, CBS e Imposto Seletivo), o CFOP e a natureza vêm dos XML arquivados. O cofre os lê na primeira vez e guarda; veja `notasPorLer`. Das notas recebidas, só entram nos impostos as que já têm o XML completo. IBS e CBS da NFS-e ainda não são lidos.",
+				"description": "Os impostos (inclusive IBS, CBS e Imposto Seletivo), o CFOP e a natureza vêm dos XML arquivados. O cofre os lê na primeira vez e guarda; veja `notasPorLer`. Das notas recebidas, só entram nos impostos as que já têm o XML completo.",
 				"parameters": [
 					{
 						"name": "ambiente",
@@ -4270,6 +4544,88 @@
 					},
 					"404": {
 						"description": "Emissão inexistente.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Falha inesperada do cofre (erro_interno). Pode ser repetido; com referência, a repetição é segura.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "O cofre não está pronto para atender (cofre_nao_configurado): a instalação não foi concluída.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/v1/nfse/{id}/danfse": {
+			"get": {
+				"tags": [
+					"NFS-e"
+				],
+				"summary": "DANFSe da NFS-e Nacional em PDF (A4)",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Id da emissão no cofre."
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "O DANFSe.",
+						"content": {
+							"application/pdf": {
+								"schema": {
+									"type": "string",
+									"format": "binary"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Chave de API ausente, inválida ou revogada.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Emissão inexistente.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Erro"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Conflito: referência em andamento, referência reenviada com outro conteúdo, certificado ausente ou nota em situação que não permite a operação.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -11036,6 +11392,14 @@
 					"id": {
 						"type": "string"
 					},
+					"modelo": {
+						"type": "string",
+						"enum": [
+							"nfe",
+							"cte",
+							"nfse"
+						]
+					},
 					"ambiente": {
 						"type": "string",
 						"enum": [
@@ -11422,6 +11786,14 @@
 					"id": {
 						"type": "string"
 					},
+					"modelo": {
+						"type": "string",
+						"enum": [
+							"nfe",
+							"cte",
+							"nfse"
+						]
+					},
 					"ambiente": {
 						"type": "string",
 						"enum": [
@@ -11806,6 +12178,72 @@
 					}
 				}
 			},
+			"DistribuicaoExtra": {
+				"type": "object",
+				"description": "Estado da consulta complementar de CT-e (SEFAZ Nacional) ou NFS-e Nacional (ADN).",
+				"properties": {
+					"tipo": {
+						"type": "string",
+						"enum": [
+							"cte",
+							"nfse"
+						]
+					},
+					"cnpj": {
+						"type": "string"
+					},
+					"ambiente": {
+						"type": "string",
+						"enum": [
+							"homologacao",
+							"producao"
+						]
+					},
+					"uf": {
+						"type": "string"
+					},
+					"consultaAutomatica": {
+						"type": "boolean"
+					},
+					"ultimoNsu": {
+						"type": "integer"
+					},
+					"maiorNsu": {
+						"type": "integer"
+					},
+					"ultimaConsulta": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time"
+					},
+					"proximaConsulta": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time"
+					},
+					"bloqueada": {
+						"type": "boolean"
+					},
+					"mensagem": {
+						"type": [
+							"object",
+							"null"
+						],
+						"properties": {
+							"codigo": {
+								"type": "string"
+							},
+							"descricao": {
+								"type": "string"
+							}
+						}
+					}
+				}
+			},
 			"Sincronizacao": {
 				"type": "object",
 				"properties": {
@@ -11829,6 +12267,26 @@
 					},
 					"distribuicao": {
 						"$ref": "#/components/schemas/Distribuicao"
+					}
+				}
+			},
+			"SincronizacaoExtra": {
+				"type": "object",
+				"properties": {
+					"consultou": {
+						"type": "boolean"
+					},
+					"lotes": {
+						"type": "integer"
+					},
+					"documentos": {
+						"type": "integer"
+					},
+					"notasNovas": {
+						"type": "integer"
+					},
+					"distribuicao": {
+						"$ref": "#/components/schemas/DistribuicaoExtra"
 					}
 				}
 			},
@@ -12275,6 +12733,14 @@
 				"properties": {
 					"id": {
 						"type": "string"
+					},
+					"modelo": {
+						"type": "string",
+						"enum": [
+							"nfe",
+							"cte",
+							"nfse"
+						]
 					},
 					"ambiente": {
 						"type": "string",

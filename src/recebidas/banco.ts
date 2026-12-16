@@ -358,15 +358,27 @@ export async function salvarRecebida(
  */
 export async function listRecebidas(
 	db: D1Database,
-	filtro: { depois?: number; limite?: number; environment?: Ambiente; accessKey?: string; recentes?: boolean; somenteNfe?: boolean } = {},
+	filtro: {
+		depois?: number;
+		limite?: number;
+		environment?: Ambiente;
+		accessKey?: string;
+		recentes?: boolean;
+		somenteNfe?: boolean;
+		modelo?: "nfe" | "cte" | "nfse" | "todos";
+	} = {},
 ): Promise<Recebida[]> {
+	const modeloEfetivo = filtro.modelo ?? (filtro.somenteNfe ? "nfe" : "todos");
 	const { results } = await db
 		.prepare(
 			`SELECT * FROM recebidas WHERE seq > ?1 AND (?2 IS NULL OR environment = ?2) AND (?3 IS NULL OR access_key = ?3)
-			 AND (?5 = 0 OR (length(access_key) = 44 AND substr(access_key, 21, 2) = '55'))
+			 AND (?5 = 'todos'
+			      OR (?5 = 'nfe' AND length(access_key) = 44 AND substr(access_key, 21, 2) = '55')
+			      OR (?5 = 'cte' AND length(access_key) = 44 AND substr(access_key, 21, 2) IN ('57', '67'))
+			      OR (?5 = 'nfse' AND length(access_key) = 50))
 			 ORDER BY seq ${filtro.recentes ? "DESC" : "ASC"} LIMIT ?4`,
 		)
-		.bind(filtro.depois ?? 0, filtro.environment ?? null, filtro.accessKey ?? null, Math.min(Math.max(filtro.limite ?? 50, 1), 200), filtro.somenteNfe ? 1 : 0)
+		.bind(filtro.depois ?? 0, filtro.environment ?? null, filtro.accessKey ?? null, Math.min(Math.max(filtro.limite ?? 50, 1), 200), modeloEfetivo)
 		.all<Row>();
 	return results.map(toRecebida);
 }

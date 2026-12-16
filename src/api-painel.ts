@@ -14,6 +14,7 @@ import * as recebidas from "./recebidas/banco";
 import { analisarXmlCte } from "./recebidas/detalhe-cte";
 import { analisarXmlNfse } from "./recebidas/detalhe-nfse";
 import { analisarXmlNfe } from "./recebidas/detalhe-xml";
+import { distribuicaoExtraJson, listCursoresExtra } from "./recebidas/dfe-extra";
 import { reclassificarNfseEmitidasDeRecebidas } from "./recebidas/importacao";
 import * as store from "./store";
 
@@ -105,12 +106,13 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 		const periodo = { de, ate, environment: amb };
 
 		const pendentes = await completarResumos(c.env);
-		const [porSituacao, porDia, certificado, emContingencia, cursores, notasRecebidas] = await Promise.all([
+		const [porSituacao, porDia, certificado, emContingencia, cursores, cursoresExtra, notasRecebidas] = await Promise.all([
 			banco.totaisPorSituacao(c.env.DB, periodo),
 			banco.autorizadasPorDia(c.env.DB, periodo),
 			store.getCertificateInfo(c.env.DB),
 			banco.contarEmContingencia(c.env.DB),
 			recebidas.listCursores(c.env.DB),
+			listCursoresExtra(c.env.DB),
 			recebidas.buscarRecebidas(c.env.DB, periodo, { limite: 1, salto: 0 }),
 		]);
 
@@ -135,6 +137,8 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 			contingenciaPendente: emContingencia,
 			recebidas: { quantidade: notasRecebidas.total, valor: notasRecebidas.valor, semXml: notasRecebidas.semXml },
 			distribuicoes: cursores.map((d) => distribuicaoJson(d)),
+			distribuicoesCte: cursoresExtra.filter((d) => d.tipo === "cte").map((d) => distribuicaoExtraJson(d)),
+			distribuicoesNfse: cursoresExtra.filter((d) => d.tipo === "nfse").map((d) => distribuicaoExtraJson(d)),
 			/** Notas antigas cujo destinatário o cofre ainda está lendo do XML arquivado. */
 			resumosPendentes: pendentes,
 		});
