@@ -371,4 +371,88 @@ describe("importação de XML de NF-e recebidas (Regra 1) e visualizador analít
 		const jsonNfse = (await detNfse.json()) as { analitico: unknown };
 		expect(jsonNfse.analitico).toBeNull();
 	});
+
+	it("importa histórico completo de NF-e (resNFe, procEventoNFe e resEvento) em ordem segura", async () => {
+		const pfxForm = new FormData();
+		pfxForm.append("pfx", new File([pfxModerno()], "a1.pfx"));
+		pfxForm.append("password", SENHA_TESTE);
+		expect((await admin("/admin/certificate", { method: "POST", body: pfxForm })).status).toBe(200);
+
+		const chaveRes = chaveDe(FORNECEDOR, "55", 810);
+		const chaveOrfa = chaveDe(FORNECEDOR, "55", 811);
+		const chavePropria = chaveDe(CNPJ_TESTE, "55", 812);
+
+		const xmlResNfe =
+			`<resNFe ${NS} versao="1.01"><chNFe>${chaveRes}</chNFe><CNPJ>${FORNECEDOR}</CNPJ><xNome>Fornecedor Resumo SA</xNome><IE>12345</IE>` +
+			`<dhEmi>2026-12-10T09:00:00-03:00</dhEmi><tpNF>1</tpNF><vNF>793.27</vNF><digVal>abc=</digVal><dhRecbto>2026-12-10T09:01:00-03:00</dhRecbto><nProt>129250876534630</nProt><cSitNFe>1</cSitNFe></resNFe>`;
+		const xmlResPropria =
+			`<resNFe ${NS} versao="1.01"><chNFe>${chavePropria}</chNFe><CNPJ>${CNPJ_TESTE}</CNPJ><xNome>Titular</xNome><IE>1</IE>` +
+			`<dhEmi>2026-12-10T09:00:00-03:00</dhEmi><tpNF>1</tpNF><vNF>100.00</vNF><digVal>abc=</digVal><dhRecbto>2026-12-10T09:01:00-03:00</dhRecbto><nProt>1</nProt><cSitNFe>1</cSitNFe></resNFe>`;
+		const xmlCiencia =
+			`<procEventoNFe ${NS} versao="1.00"><evento versao="1.00"><infEvento Id="ID210210${chaveRes}01"><cOrgao>91</cOrgao><tpAmb>1</tpAmb><CNPJ>${CNPJ_TESTE}</CNPJ><chNFe>${chaveRes}</chNFe>` +
+			`<dhEvento>2026-12-10T10:00:00-03:00</dhEvento><tpEvento>210210</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Ciencia da Operacao</descEvento></detEvento></infEvento></evento>` +
+			`<retEvento versao="1.00"><infEvento><cStat>135</cStat><chNFe>${chaveRes}</chNFe><nProt>8912600000123</nProt></infEvento></retEvento></procEventoNFe>`;
+		const xmlCanc =
+			`<procEventoNFe ${NS} versao="1.00"><evento versao="1.00"><infEvento Id="ID110111${chaveRes}01"><cOrgao>35</cOrgao><tpAmb>1</tpAmb><CNPJ>${FORNECEDOR}</CNPJ><chNFe>${chaveRes}</chNFe>` +
+			`<dhEvento>2026-12-10T11:00:00-03:00</dhEvento><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Cancelamento</descEvento><xJust>Erro operacional</xJust></detEvento></infEvento></evento>` +
+			`<retEvento versao="1.00"><infEvento><cStat>135</cStat><chNFe>${chaveRes}</chNFe><nProt>1352600000999</nProt></infEvento></retEvento></procEventoNFe>`;
+		const xmlPassagem =
+			`<resEvento ${NS} versao="1.01"><cOrgao>29</cOrgao><CNPJ>33683111000107</CNPJ><chNFe>${chaveRes}</chNFe>` +
+			`<dhEvento>2026-12-10T12:00:00-03:00</dhEvento><tpEvento>610514</tpEvento><nSeqEvento>1</nSeqEvento><xEvento>Registro de Passagem</xEvento><dhRecbto>2026-12-10T12:00:00-03:00</dhRecbto><nProt>591254246464590</nProt></resEvento>`;
+		const xmlEventoOrfao =
+			`<resEvento ${NS} versao="1.01"><cOrgao>29</cOrgao><CNPJ>33683111000107</CNPJ><chNFe>${chaveOrfa}</chNFe>` +
+			`<dhEvento>2026-12-10T12:00:00-03:00</dhEvento><tpEvento>610514</tpEvento><nSeqEvento>1</nSeqEvento><xEvento>Registro de Passagem</xEvento><dhRecbto>2026-12-10T12:00:00-03:00</dhRecbto><nProt>591254246464591</nProt></resEvento>`;
+		const xmlCte = `<cteProc xmlns="http://www.portalfiscal.inf.br/cte" versao="4.00"><CTe><infCte Id="CTe123" versao="4.00" /></CTe></cteProc>`;
+
+		// Envia propositalmente eventos ANTES do resNFe no mesmo lote para testar ordenação automática
+		const lote = new FormData();
+		lote.append("ambiente", "producao");
+		lote.append("xml", new File([xmlPassagem], "passagem.xml"));
+		lote.append("xml", new File([xmlCanc], "canc.xml"));
+		lote.append("xml", new File([xmlCiencia], "ciencia.xml"));
+		lote.append("xml", new File([xmlResNfe], "resumo.xml"));
+		lote.append("xml", new File([xmlResPropria], "propria.xml"));
+		lote.append("xml", new File([xmlEventoOrfao], "orfao.xml"));
+		lote.append("xml", new File([xmlCte], "cte.xml"));
+
+		const res = await admin("/admin/recebidas/importar", { method: "POST", body: lote });
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			importadas: number;
+			eventos: number;
+			erros: number;
+			itens: Array<{ arquivo: string; status: string; codigo?: string; id?: string }>;
+		};
+		expect(body.importadas).toBe(1);
+		expect(body.eventos).toBe(3);
+		expect(body.erros).toBe(3);
+
+		const map = Object.fromEntries(body.itens.map((i) => [i.arquivo, i]));
+		expect(map["resumo.xml"]?.status).toBe("importada");
+		expect(map["ciencia.xml"]?.status).toBe("evento");
+		expect(map["canc.xml"]?.status).toBe("evento");
+		expect(map["passagem.xml"]?.status).toBe("evento");
+		expect(map["propria.xml"]).toMatchObject({ status: "erro", codigo: "emitente_titular" });
+		expect(map["orfao.xml"]).toMatchObject({ status: "erro", codigo: "nota_nao_encontrada" });
+		expect(map["cte.xml"]).toMatchObject({ status: "erro", codigo: "modelo_nao_suportado" });
+
+		const detRes = await admin(`/admin/painel/recebidas/${map["resumo.xml"]?.id}`);
+		expect(detRes.status).toBe(200);
+		const det = (await detRes.json()) as {
+			nota: { situacao: string; ambiente: string; manifestacoes: Array<{ tipo: string }> };
+			eventos: Array<{ codigo: string }>;
+		};
+		expect(det.nota.ambiente).toBe("producao");
+		expect(det.nota.situacao).toBe("cancelada");
+		expect(det.nota.manifestacoes.map((m) => m.tipo)).toEqual(["ciencia"]);
+		expect(det.eventos.map((e) => e.codigo).sort()).toEqual(["110111", "210210", "610514"]);
+
+		// Reenvio dos eventos é idempotente
+		const reenvio = new FormData();
+		reenvio.append("ambiente", "producao");
+		reenvio.append("xml", new File([xmlCiencia], "ciencia.xml"));
+		reenvio.append("xml", new File([xmlPassagem], "passagem.xml"));
+		const reBody = (await (await admin("/admin/recebidas/importar", { method: "POST", body: reenvio })).json()) as { jaExistiam: number };
+		expect(reBody.jaExistiam).toBe(2);
+	});
 });

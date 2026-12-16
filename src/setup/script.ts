@@ -2090,44 +2090,152 @@ export const SETUP_JS = String.raw`(function () {
 		renderRecebidas();
 	});
 
+	var arquivosImportar = [];
+	function selecionarArquivosImportacao(listaBruta) {
+		arquivosImportar = Array.prototype.slice.call(listaBruta || []).filter(function (f) {
+			return f && f.name && /\.xml$/i.test(f.name) && f.size > 0;
+		});
+		var info = $("rc-import-selected");
+		if (arquivosImportar.length > 0) {
+			var totalMb = arquivosImportar.reduce(function (s, f) { return s + f.size; }, 0) / (1024 * 1024);
+			info.textContent = plural(arquivosImportar.length, "arquivo XML selecionado", "arquivos XML selecionados") + " (" + totalMb.toFixed(2) + " MB).";
+			info.hidden = false;
+		} else {
+			info.textContent = "";
+			info.hidden = true;
+		}
+	}
+	$("rc-import-files").addEventListener("change", function () {
+		if ($("rc-import-folder")) $("rc-import-folder").value = "";
+		selecionarArquivosImportacao($("rc-import-files").files);
+	});
+	$("rc-import-folder-btn").addEventListener("click", function () {
+		$("rc-import-folder").click();
+	});
+	$("rc-import-folder").addEventListener("change", function () {
+		$("rc-import-files").value = "";
+		selecionarArquivosImportacao($("rc-import-folder").files);
+	});
+
+	function prioridadeXmlNfe(cabecalho) {
+		var limpo = (cabecalho || "").replace(/<\?xml[^?]*\?>/i, "");
+		var m = /<([A-Za-z0-9_:]+)[\s>]/.exec(limpo);
+		var root = m ? m[1].replace(/^.*:/, "") : "";
+		if (root === "nfeProc") return 0;
+		if (root === "resNFe") return 1;
+		if (root === "procEventoNFe") return 2;
+		if (root === "resEvento") return 3;
+		return -1;
+	}
+
 	$("rc-import-form").addEventListener("submit", async function (ev) {
 		ev.preventDefault();
-		var arquivos = $("rc-import-files").files;
-		if (!arquivos || arquivos.length === 0) return message("rc-import-message", "Selecione ao menos um arquivo .xml.", "error");
-		var fd = new FormData();
-		for (var i = 0; i < arquivos.length; i++) fd.append("xml", arquivos[i]);
+		if (arquivosImportar.length === 0) return message("rc-import-message", "Selecione arquivos XML ou uma pasta para importar.", "error");
 		var lista = $("rc-import-results");
 		lista.hidden = true;
 		clear(lista);
-		message("rc-import-message", "Validando e importando XMLs…");
+		var ambiente = $("rc-import-ambiente") ? $("rc-import-ambiente").value : "producao";
+		var btnSubmit = $("rc-import-btn");
+		var btnPasta = $("rc-import-folder-btn");
+		btnPasta.disabled = true;
+
 		try {
-			var r = await busy(ev.submitter, function () { return api("POST", "/admin/recebidas/importar", fd); });
-			$("rc-import-files").value = "";
-			var partes = [plural(r.importadas, "importada", "importadas")];
-			if (r.atualizadas > 0) partes.push(plural(r.atualizadas, "atualizada", "atualizadas"));
-			if (r.jaExistiam > 0) partes.push(r.jaExistiam + " já cadastrada(s)");
-			if (r.erros > 0) partes.push(plural(r.erros, "recusada", "recusadas"));
-			message("rc-import-message", partes.join(" · ") + ".", r.erros > 0 && r.importadas === 0 && r.atualizadas === 0 ? "error" : (r.erros > 0 ? "warn" : "ok"));
-			var statusMap = {
-				importada: ["Importada", "success"],
-				atualizada: ["Atualizada", "info"],
-				ja_existia: ["Já existia", "neutral"],
-				erro: ["Recusada", "danger"]
-			};
-			r.itens.forEach(function (it) {
-				var st = statusMap[it.status] || [it.status, "neutral"];
-				lista.appendChild(el("li", {}, [
-					el("span", {}, [
-						el("strong", { text: it.arquivo }),
-						el("span", { class: "detail", text: (it.chaveAcesso ? "Chave " + it.chaveAcesso + " · " : "") + it.mensagem })
-					]),
-					selo(st[0], st[1])
-				]));
+			await busy(btnSubmit, async function () {
+				message("rc-import-message", "Classificando " + plural(arquivosImportar.length, "arquivo XML", "arquivos XML") + "…");
+				var elegiveis = [];
+				var ignoradosOutros = 0;
+				for (var i = 0; i < arquivosImportar.length; i++) {
+					var f = arquivosImportar[i];
+					var head = await f.slice(0, 512).text();
+					var prio = prioridadeXmlNfe(head);
+					if (prio >= 0) elegiveis.push({ arquivo: f, prio: prio });
+					else ignoradosOutros++;
+				}
+				if (elegiveis.length === 0) {
+					message("rc-import-message", "Nenhum XML de NF-e (nfeProc, resNFe ou evento de NF-e) encontrado" + (ignoradosOutros > 0 ? " (" + ignoradosOutros + " CT-e/outros ignorados)." : "."), "warn");
+					return;
+				}
+				elegiveis.sort(function (a, b) { return a.prio - b.prio; });
+
+				var lotes = [];
+				var loteAtual = [];
+				var bytesAtual = 0;
+				var MAX_POR_LOTE = 40;
+				var MAX_BYTES_LOTE = 7 * 1024 * 1024;
+				elegiveis.forEach(function (item) {
+					if (loteAtual.length >= MAX_POR_LOTE || (loteAtual.length > 0 && bytesAtual + item.arquivo.size > MAX_BYTES_LOTE)) {
+						lotes.push(loteAtual);
+						loteAtual = [];
+						bytesAtual = 0;
+					}
+					loteAtual.push(item.arquivo);
+					bytesAtual += item.arquivo.size;
+				});
+				if (loteAtual.length > 0) lotes.push(loteAtual);
+
+				var tot = { importadas: 0, atualizadas: 0, eventos: 0, jaExistiam: 0, erros: 0 };
+				var itensExibicao = [];
+				for (var l = 0; l < lotes.length; l++) {
+					message("rc-import-message", "Importando lote " + (l + 1) + " de " + lotes.length + " (" + elegiveis.length + " documentos NF-e)…");
+					var fd = new FormData();
+					fd.append("ambiente", ambiente);
+					lotes[l].forEach(function (arq) { fd.append("xml", arq, arq.name); });
+					var r = await api("POST", "/admin/recebidas/importar", fd);
+					tot.importadas += r.importadas || 0;
+					tot.atualizadas += r.atualizadas || 0;
+					tot.eventos += r.eventos || 0;
+					tot.jaExistiam += r.jaExistiam || 0;
+					tot.erros += r.erros || 0;
+					(r.itens || []).forEach(function (it) { itensExibicao.push(it); });
+				}
+
+				$("rc-import-files").value = "";
+				$("rc-import-folder").value = "";
+				arquivosImportar = [];
+				$("rc-import-selected").hidden = true;
+
+				var partes = [plural(tot.importadas, "importada", "importadas")];
+				if (tot.atualizadas > 0) partes.push(plural(tot.atualizadas, "atualizada", "atualizadas"));
+				if (tot.eventos > 0) partes.push(plural(tot.eventos, "evento", "eventos"));
+				if (tot.jaExistiam > 0) partes.push(tot.jaExistiam + " já cadastrada(s)");
+				if (tot.erros > 0) partes.push(plural(tot.erros, "recusada", "recusadas"));
+				if (ignoradosOutros > 0) partes.push(ignoradosOutros + " CT-e/outros ignorado(s)");
+				var houveMudanca = tot.importadas + tot.atualizadas + tot.eventos > 0;
+				message("rc-import-message", partes.join(" · ") + ".", tot.erros > 0 && !houveMudanca ? "error" : (tot.erros > 0 ? "warn" : "ok"));
+
+				var statusMap = {
+					importada: ["Importada", "success"],
+					atualizada: ["Atualizada", "info"],
+					evento: ["Evento", "info"],
+					ja_existia: ["Já existia", "neutral"],
+					erro: ["Recusada", "danger"]
+				};
+				itensExibicao.sort(function (a, b) {
+					var oa = a.status === "erro" ? 0 : 1;
+					var ob = b.status === "erro" ? 0 : 1;
+					return oa - ob;
+				});
+				var limiteLista = 60;
+				itensExibicao.slice(0, limiteLista).forEach(function (it) {
+					var st = statusMap[it.status] || [it.status, "neutral"];
+					lista.appendChild(el("li", {}, [
+						el("span", {}, [
+							el("strong", { text: it.arquivo }),
+							el("span", { class: "detail", text: (it.chaveAcesso ? "Chave " + it.chaveAcesso + " · " : "") + it.mensagem })
+						]),
+						selo(st[0], st[1])
+					]));
+				});
+				if (itensExibicao.length > limiteLista) {
+					lista.appendChild(el("li", { class: "muted small", text: "Exibindo os primeiros " + limiteLista + " de " + itensExibicao.length + " itens processados (erros priorizados no topo)." }));
+				}
+				lista.hidden = itensExibicao.length === 0;
+				if (houveMudanca) await renderRecebidas();
 			});
-			lista.hidden = r.itens.length === 0;
-			if (r.importadas > 0 || r.atualizadas > 0) await renderRecebidas();
 		} catch (err) {
 			message("rc-import-message", err.message, "error");
+		} finally {
+			btnPasta.disabled = false;
 		}
 	});
 

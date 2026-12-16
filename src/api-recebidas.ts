@@ -346,8 +346,10 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		const cert = await store.getCertificateInfo(c.env.DB);
 		if (!cert) return recusar(c, 409, "certificado_ausente", "Instale o certificado digital antes de importar XMLs de NF-e recebidas.");
 		if (cert.holder.kind !== "cnpj") return recusar(c, 422, "emitente_divergente", "A importação de NF-e recebidas exige um certificado digital de CNPJ.");
+		const ambRaw = form.get("ambiente");
+		const ambientePadrao = ambRaw === "homologacao" ? "homologacao" : "producao";
 		const entradas = await Promise.all(arquivos.map(async (f) => ({ nome: f.name || "nota.xml", xml: await f.text() })));
-		return c.json(await importarXmlsRecebidas(c.env.DB, c.env.DOCS, cert.holder, entradas, "admin"));
+		return c.json(await importarXmlsRecebidas(c.env.DB, c.env.DOCS, cert.holder, entradas, "admin", Date.now(), { ambientePadrao }));
 	});
 
 	// Download do XML completo (ou, sem ele, do resumo) e do DANFE de uma nota recebida.

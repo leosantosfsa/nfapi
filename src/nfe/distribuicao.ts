@@ -299,3 +299,83 @@ export function lerNfeImportavel(xml: string): LeituraNfeImportavel {
 		destinatarioCpf: texto(dest, "CPF") ?? null,
 	};
 }
+
+export type LeituraDocumentoImportavel =
+	| {
+			ok: true;
+			tipo: "nfe";
+			ambiente: Ambiente;
+			nota: DadosDaNota;
+			destinatarioCnpj: string | null;
+			destinatarioCpf: string | null;
+	  }
+	| {
+			ok: true;
+			tipo: "resumo_nfe";
+			ambiente: null;
+			nota: DadosDaNota;
+	  }
+	| {
+			ok: true;
+			tipo: "evento" | "resumo_evento";
+			ambiente: Ambiente | null;
+			evento: DadosDoEvento;
+			justificativa: string | null;
+	  }
+	| { ok: false; codigo: string; mensagem: string };
+
+/**
+ * Lê qualquer documento do histórico de distribuição da NF-e (`nfeProc`, `resNFe`,
+ * `procEventoNFe` ou `resEvento`) para importação manual no cofre.
+ */
+export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel {
+	const raiz = raizDoXml(xml);
+	if (!raiz) return { ok: false, codigo: "xml_invalido", mensagem: "O arquivo não contém um XML válido." };
+	switch (raiz.localName) {
+		case "nfeProc":
+		case "NFe": {
+			const r = lerNfeImportavel(xml);
+			return r.ok ? { ...r, tipo: "nfe" } : r;
+		}
+		case "resNFe": {
+			const lido = lerDocumento(xml);
+			if (lido.tipo !== "resumo_nfe") {
+				return { ok: false, codigo: "chave_invalida", mensagem: "Resumo de NF-e (resNFe) sem chave de acesso válida." };
+			}
+			if (lido.chave.slice(20, 22) !== "55") {
+				return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas resumos de NF-e (modelo 55) são aceitos." };
+			}
+			return { ok: true, tipo: "resumo_nfe", ambiente: null, nota: lido };
+		}
+		case "procEventoNFe": {
+			const lido = lerDocumento(xml);
+			if (lido.tipo !== "evento") {
+				return { ok: false, codigo: "xml_invalido", mensagem: "Evento procEventoNFe sem chave ou tipo de evento válido." };
+			}
+			if (lido.chave.slice(20, 22) !== "55") {
+				return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas eventos de NF-e (modelo 55) são vinculados às notas recebidas." };
+			}
+			const inf = primeiro(filho(raiz, "evento"), "infEvento");
+			const tpAmb = texto(inf, "tpAmb");
+			const ambiente: Ambiente | null = tpAmb === "1" ? "producao" : tpAmb === "2" ? "homologacao" : null;
+			const justificativa = texto(filho(inf, "detEvento"), "xJust") ?? null;
+			return { ok: true, tipo: "evento", ambiente, evento: lido, justificativa };
+		}
+		case "resEvento": {
+			const lido = lerDocumento(xml);
+			if (lido.tipo !== "resumo_evento") {
+				return { ok: false, codigo: "xml_invalido", mensagem: "Resumo de evento (resEvento) sem chave ou tipo válido." };
+			}
+			if (lido.chave.slice(20, 22) !== "55") {
+				return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas resumos de eventos de NF-e (modelo 55) são aceitos." };
+			}
+			return { ok: true, tipo: "resumo_evento", ambiente: null, evento: lido, justificativa: null };
+		}
+		case "cteProc":
+		case "CTe":
+		case "procEventoCTe":
+			return { ok: false, codigo: "modelo_nao_suportado", mensagem: "CT-e (modelo 57) não é suportado em Notas recebidas de NF-e." };
+		default:
+			return { ok: false, codigo: "xml_nao_suportado", mensagem: "Arquivo não é NF-e (nfeProc/resNFe) nem evento de NF-e." };
+	}
+}

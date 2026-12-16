@@ -294,15 +294,30 @@ export const SETUP_HTML = `<!doctype html>
 				<section class="card" id="rc-import-card">
 					<div class="card-head">
 						<h2>Importar XML de NF-e</h2>
-						<span class="badge" data-tone="neutral">Somente NF-e do CNPJ titular</span>
+						<span class="badge" data-tone="neutral">Histórico completo em lotes</span>
 					</div>
-					<p class="muted small">Envie um ou vários arquivos XML autorizados (<code>nfeProc</code>, modelo 55). Por segurança, apenas notas cujo destinatário pertença ao CNPJ do certificado instalado são aceitas.</p>
+					<p class="muted small">Selecione vários arquivos ou uma pasta inteira com XMLs de NF-e (<code>nfeProc</code>, resumos <code>resNFe</code> e eventos <code>procEventoNFe</code>/<code>resEvento</code>). O envio é dividido em lotes automáticos e apenas documentos da empresa titular são importados.</p>
 					<form id="rc-import-form">
-						<div class="row">
-							<input id="rc-import-files" type="file" accept=".xml,application/xml,text/xml" multiple required>
-							<button type="submit" id="rc-import-btn" class="primary">Importar XML</button>
+						<div class="filters">
+							<div class="field">
+								<label for="rc-import-ambiente">Ambiente dos resumos</label>
+								<select id="rc-import-ambiente">
+									<option value="producao" selected>Produção</option>
+									<option value="homologacao">Homologação</option>
+								</select>
+							</div>
+							<div class="field grow">
+								<label for="rc-import-files">Arquivos XML</label>
+								<input id="rc-import-files" type="file" accept=".xml,application/xml,text/xml" multiple>
+								<input id="rc-import-folder" type="file" webkitdirectory multiple hidden>
+							</div>
+							<div class="filter-actions">
+								<button type="button" id="rc-import-folder-btn" class="secondary">Selecionar pasta inteira</button>
+								<button type="submit" id="rc-import-btn" class="primary">Importar XMLs</button>
+							</div>
 						</div>
 					</form>
+					<p id="rc-import-selected" class="muted small" hidden></p>
 					<p id="rc-import-message" role="status"></p>
 					<ul id="rc-import-results" class="results" hidden></ul>
 				</section>
