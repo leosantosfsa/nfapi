@@ -22,7 +22,11 @@ import { z } from "zod";
 import { ambienteDoFiltro, autenticar, erro, iso, operacoes, problema } from "./api-nfse";
 import type { AppEnv, Ctx } from "./app";
 import { modeloDaChave } from "./nfe/distribuicao";
+import { UFS } from "./nfe/schema";
 import * as banco from "./recebidas/banco";
+import {
+	configurarCursorExtra, distribuicaoExtraJson, getCursorExtra, listCursoresExtra, sincronizarDfeExtra,
+} from "./recebidas/dfe-extra";
 import { importarXmlsRecebidas } from "./recebidas/importacao";
 import { ConfiguracaoInput, ConsultarChaveInput, ManifestacaoInput, ManifestacaoPorChaveInput, SincronizarInput } from "./recebidas/schema";
 import { type Falha, LIMITE_POR_CHAVE, type ResultadoSincronizacao, cnpjDoTitular, consultarChave, manifestar, sincronizar } from "./recebidas/servico";
@@ -44,9 +48,10 @@ const manifestacaoJson = (m: banco.ManifestacaoRegistrada) => ({
 
 export const recebidaJson = (r: banco.Recebida) => {
 	const manifestacoes = (r.extra.manifestacoes ?? []).map(manifestacaoJson);
+	const modelo = modeloDaChave(r.accessKey);
 	return {
 		id: r.id,
-		modelo: modeloDaChave(r.accessKey),
+		modelo,
 		ambiente: r.environment,
 		/** CNPJ do titular (ou da filial) a quem a nota interessa. */
 		cnpj: r.docId,
@@ -56,8 +61,8 @@ export const recebidaJson = (r: banco.Recebida) => {
 		/** `terceiro`: o titular é transportador ou autorizado a baixar o XML, não o destinatário. */
 		papel: r.role,
 		emitente: { documento: r.emitDoc ?? r.accessKey.slice(6, 20), nome: r.emitName, ie: r.emitIe },
-		serie: Number(r.accessKey.slice(22, 25)),
-		numero: Number(r.accessKey.slice(25, 34)),
+		serie: modelo === "nfse" ? (Number(r.extra.serieNfse ?? 0) || 0) : Number(r.accessKey.slice(22, 25)),
+		numero: modelo === "nfse" ? (Number(r.extra.numeroNfse ?? r.accessKey.slice(23, 36)) || 0) : Number(r.accessKey.slice(25, 34)),
 		emitidaEm: r.issuedAt,
 		autorizadaEm: r.authorizedAt,
 		protocolo: r.protocol,
@@ -281,7 +286,63 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 	// ---------- Configuração e painel do emitente (tela /setup) ----------
 
 	const recusar = (c: C, status: 400 | 404 | 409 | 413 | 422 | 429 | 502, code: string, message: string) => c.json({ error: { code, message } }, status);
-	const estado = async (c: C) => ({ distribuicoes: (await banco.listCursores(c.env.DB)).map((d) => distribuicaoJson(d)), recebidas: await banco.contarRecebidas(c.env.DB) });
+	const estado = async (c: C) => {
+		const [cursoresNfe, extras, contagens] = await Promise.all([
+			banco.listCursores(c.env.DB),
+			listCursoresExtra(c.env.DB),
+			banco.contarRecebidas(c.env.DB),
+		]);
+		return {
+			distribuicoes: cursoresNfe.map((d) => distribuicaoJson(d)),
+			distribuicoesCte: extras.filter((d) => d.tipo === "cte").map((d) => distribuicaoExtraJson(d)),
+			distribuicoesNfse: extras.filter((d) => d.tipo === "nfse").map((d) => distribuicaoExtraJson(d)),
+			recebidas: contagens,
+		};
+	};
+
+	const ConfigExtraInput = z.object({
+		ambiente: z.enum(["homologacao", "producao"]),
+		uf: z.enum(UFS).default("BA"),
+		consultaAutomatica: z.boolean(),
+	});
+
+	app.put("/admin/distribuicao/:tipo", async (c) => {
+		const tipo = c.req.param("tipo");
+		if (tipo !== "cte" && tipo !== "nfse") return recusar(c, 404, "nao_encontrado", "Tipo de distribuição desconhecido.");
+		const input = ConfigExtraInput.safeParse(await c.req.json().catch(() => null));
+		if (!input.success) return recusar(c, 400, "requisicao_invalida", problema(input.error));
+		const cert = await store.getCertificateInfo(c.env.DB);
+		if (!cert) return recusar(c, 409, "certificado_ausente", "Instale o certificado antes de configurar a consulta.");
+		if (cert.holder.kind !== "cnpj") return recusar(c, 400, "emitente_divergente", "A consulta de documentos recebidos exige certificado de CNPJ.");
+		const { ambiente, uf, consultaAutomatica } = input.data;
+		if (ambiente === "producao" && consultaAutomatica && !(await store.getAllowProduction(c.env.DB))) {
+			return recusar(c, 409, "producao_bloqueada", "Este cofre está travado em homologação. Libere a produção antes de ligar a consulta automática.");
+		}
+		const cursor = await configurarCursorExtra(c.env.DB, { tipo, docId: cert.holder.id, environment: ambiente }, { uf, auto: consultaAutomatica });
+		await store.audit(c.env.DB, { action: `distribuicao_${tipo}.configurar`, actor: "admin", outcome: "ok", detail: { cnpj: cert.holder.id, ambiente, uf, consultaAutomatica } });
+		return c.json({ distribuicao: distribuicaoExtraJson(cursor) });
+	});
+
+	app.post("/admin/distribuicao/:tipo/sincronizar", async (c) => {
+		const tipo = c.req.param("tipo");
+		if (tipo !== "cte" && tipo !== "nfse") return recusar(c, 404, "nao_encontrado", "Tipo de distribuição desconhecido.");
+		const input = SincronizarInput.safeParse(await c.req.json().catch(() => ({})));
+		if (!input.success) return recusar(c, 400, "requisicao_invalida", problema(input.error));
+		const ops = await operacoes(c, makeTransport(c.env), "admin");
+		if (ops instanceof Response) return ops;
+		const cnpj = cnpjDoTitular(ops, input.data.cnpj);
+		const cursor = cnpj ? await getCursorExtra(c.env.DB, tipo, cnpj, input.data.ambiente) : null;
+		if (!cursor) return recusar(c, 409, "distribuicao_nao_configurada", "Salve a configuração desta consulta antes de sincronizar.");
+		const r = await sincronizarDfeExtra(c.env.DB, c.env.DOCS, ops, cursor);
+		if ("ok" in r) return recusar(c, r.status, r.codigo, r.mensagem);
+		return c.json({
+			consultou: r.consultou,
+			lotes: r.lotes,
+			documentos: r.documentos,
+			notasNovas: r.notasNovas,
+			distribuicao: distribuicaoExtraJson(r.cursor),
+		});
+	});
 
 	app.get("/admin/distribuicao", async (c) => c.json(await estado(c)));
 
@@ -354,18 +415,19 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		return c.json(await importarXmlsRecebidas(c.env.DB, c.env.DOCS, cert.holder, entradas, "admin", Date.now(), { ambientePadrao }));
 	});
 
-	// Download do XML completo (ou, sem ele, do resumo) e do DANFE de uma nota recebida.
+	// Download do XML completo (ou, sem ele, do resumo) e do DANFE / DANFSe em PDF de um documento recebido.
 	app.get("/admin/recebidas/arquivo", async (c) => {
 		const nota = await banco.getRecebida(c.env.DB, c.req.query("id") ?? "");
 		if (!nota) return recusar(c, 404, "nao_encontrado", "Nota recebida inexistente.");
-		const ehCte = modeloDaChave(nota.accessKey) === "cte";
+		const modelo = modeloDaChave(nota.accessKey);
 		const pdf = c.req.query("tipo") === "danfe";
-		if (pdf && ehCte) return recusar(c, 409, "xml_indisponivel", "O PDF DANFE está disponível apenas para NF-e; baixe o XML do CT-e.");
+		if (pdf && modelo === "cte") return recusar(c, 409, "xml_indisponivel", "O PDF não está disponível para CT-e; baixe o XML.");
 		const key = pdf ? nota.xmlKey : (nota.xmlKey ?? nota.summaryKey);
 		const object = key ? await store.getDocument(c.env.DOCS, key) : null;
 		if (!object) return recusar(c, 409, "xml_indisponivel", "O cofre ainda não tem este arquivo.");
+		if (pdf && modelo === "nfse") return danfseDaRecebida(c, nota, await object.text());
 		if (pdf) return danfeDaRecebida(c, nota, await object.text());
-		const sufixo = ehCte ? "cte" : (nota.xmlKey ? "nfe" : "resumo");
+		const sufixo = modelo === "cte" ? "cte" : (modelo === "nfse" ? "nfse" : (nota.xmlKey ? "nfe" : "resumo"));
 		return c.body(object.body, 200, {
 			"content-type": "application/xml; charset=utf-8",
 			"content-disposition": `attachment; filename="${nota.accessKey}-${sufixo}.xml"`,
@@ -386,5 +448,20 @@ async function danfeDaRecebida(c: C, nota: banco.Recebida, xml: string) {
 	} catch (err) {
 		if (!(err instanceof DanfeError)) throw err;
 		return c.json(c.req.path.startsWith("/v1/") ? { erro: { codigo: "xml_indisponivel", mensagem: err.message } } : { error: { code: "xml_indisponivel", message: err.message } }, 409);
+	}
+}
+
+async function danfseDaRecebida(c: C, nota: banco.Recebida, xml: string) {
+	const { DanfseError, gerarDanfsePdf } = await import("./danfe/danfse-pdf");
+	try {
+		const pdf = await gerarDanfsePdf(xml, { cancelada: nota.situation === "cancelada" });
+		return c.body(pdf as Uint8Array<ArrayBuffer>, 200, {
+			"content-type": "application/pdf",
+			"content-disposition": `inline; filename="${nota.accessKey}-danfse.pdf"`,
+			"cache-control": "private, no-store",
+		});
+	} catch (err) {
+		if (!(err instanceof DanfseError)) throw err;
+		return c.json({ error: { code: "xml_indisponivel", message: err.message } }, 409);
 	}
 }

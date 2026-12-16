@@ -300,7 +300,8 @@ export function lerNfeImportavel(xml: string): LeituraNfeImportavel {
 	};
 }
 
-export const modeloDaChave = (chave: string): "nfe" | "cte" => {
+export const modeloDaChave = (chave: string): "nfe" | "cte" | "nfse" => {
+	if (chave.length === 50) return "nfse";
 	const mod = chave.slice(20, 22);
 	return mod === "57" || mod === "67" ? "cte" : "nfe";
 };
@@ -327,6 +328,17 @@ export type LeituraDocumentoImportavel =
 				tomadorOutros: string | null;
 				tomadorCodigo: string | null;
 			};
+	  }
+	| {
+			ok: true;
+			tipo: "nfse";
+			ambiente: Ambiente;
+			nota: DadosDaNota;
+			prestadorDoc: string | null;
+			tomadorDoc: string | null;
+			intermediarioDoc: string | null;
+			numeroNfse: string | null;
+			serieDps: string | null;
 	  }
 	| {
 			ok: true;
@@ -474,7 +486,57 @@ export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel 
 			}
 			return { ok: true, tipo: "resumo_evento", ambiente: null, evento: lido, justificativa: null };
 		}
+		case "CompNFSe":
+		case "NFSe": {
+			const inf = primeiro(raiz, "infNFSe");
+			const dps = primeiro(raiz, "infDPS");
+			const chave = (atributo(inf, "Id") ?? "").replace(/^NFS/, "");
+			if (!inf || !/^\d{50}$/.test(chave)) {
+				return { ok: false, codigo: "chave_invalida", mensagem: "XML de NFS-e sem chave de acesso de 50 dígitos válida em infNFSe." };
+			}
+			const tpAmb = texto(dps, "tpAmb") ?? texto(inf, "ambGer");
+			const ambiente: Ambiente | null = tpAmb === "1" ? "producao" : tpAmb === "2" ? "homologacao" : null;
+			if (!ambiente) {
+				return { ok: false, codigo: "ambiente_invalido", mensagem: "XML de NFS-e sem identificação de ambiente válida." };
+			}
+			const emit = filho(inf, "emit");
+			const prest = filho(dps, "prest");
+			const toma = filho(dps, "toma");
+			const interm = filho(dps, "interm");
+			const prestadorDoc = documentoDe(emit) ?? documentoDe(prest);
+			const tomadorDoc = documentoDe(toma);
+			const intermediarioDoc = documentoDe(interm);
+			const valoresNota = filho(inf, "valores");
+			const vServ = texto(filho(filho(dps, "valores"), "vServPrest"), "vServ");
+			const valorNota = valor(texto(valoresNota, "vLiq") ?? vServ);
+			const situacao: SituacaoRecebida = texto(inf, "cStat") === "101" ? "cancelada" : "autorizada";
+			return {
+				ok: true,
+				tipo: "nfse",
+				ambiente,
+				nota: {
+					chave,
+					emitente: {
+						documento: prestadorDoc,
+						nome: texto(emit, "xNome") ?? texto(prest, "xNome") ?? null,
+						ie: texto(emit, "IM") ?? texto(prest, "IM") ?? null,
+					},
+					destinatario: tomadorDoc,
+					emitidaEm: texto(dps, "dhEmi") ?? texto(inf, "dhProc") ?? null,
+					operacao: "entrada",
+					valor: valorNota,
+					situacao,
+					protocolo: texto(inf, "nDFSe") ?? null,
+					autorizadaEm: texto(inf, "dhProc") ?? null,
+				},
+				prestadorDoc,
+				tomadorDoc,
+				intermediarioDoc,
+				numeroNfse: texto(inf, "nNFSe") ?? null,
+				serieDps: texto(dps, "serie") ?? null,
+			};
+		}
 		default:
-			return { ok: false, codigo: "xml_nao_suportado", mensagem: "Arquivo não é NF-e (nfeProc/resNFe), CT-e (cteProc) nem evento fiscal suportado." };
+			return { ok: false, codigo: "xml_nao_suportado", mensagem: "Arquivo não é NF-e, CT-e, NFS-e Nacional nem evento fiscal suportado." };
 	}
 }

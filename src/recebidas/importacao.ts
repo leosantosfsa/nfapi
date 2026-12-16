@@ -46,6 +46,7 @@ const MANIFESTACOES_POR_CODIGO: Record<string, Manifestacao> = {
 const ORDEM_DOCUMENTO: Record<Extract<LeituraDocumentoImportavel, { ok: true }>["tipo"], number> = {
 	nfe: 0,
 	cte: 0,
+	nfse: 0,
 	resumo_nfe: 1,
 	evento: 2,
 	resumo_evento: 3,
@@ -259,6 +260,86 @@ export async function importarXmlsRecebidas(
 					ambiente: lido.ambiente,
 					id: salvo.recebida.id,
 					mensagem: "CT-e importado com sucesso.",
+				});
+			}
+			continue;
+		}
+
+		if (lido.tipo === "nfse") {
+			const raizTitular = certHolder.id.slice(0, 8);
+			const ehTitular = (doc: string | null) => certHolder.kind === "cnpj" && Boolean(doc && doc.length === 14 && doc.slice(0, 8) === raizTitular);
+			const docTitular = [lido.tomadorDoc, lido.prestadorDoc, lido.intermediarioDoc].find((c) => ehTitular(c)) ?? null;
+			if (!docTitular) {
+				erros++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "erro",
+					chaveAcesso: lido.nota.chave,
+					codigo: "destinatario_divergente",
+					mensagem: "O CNPJ do certificado instalado não consta como tomador, prestador ou intermediário nesta NFS-e.",
+				});
+				continue;
+			}
+			const existente = await banco.findRecebida(db, lido.ambiente, lido.nota.chave);
+			if (existente && existente.xmlKey !== null) {
+				jaExistiam++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "ja_existia",
+					chaveAcesso: lido.nota.chave,
+					ambiente: lido.ambiente,
+					id: existente.id,
+					mensagem: "NFS-e já cadastrada com XML completo.",
+				});
+				continue;
+			}
+			const ehTomador = ehTitular(lido.tomadorDoc);
+			const destino = `${pasta(lido.ambiente, lido.nota.chave)}/nfse.xml`;
+			await store.putDocument(db, docs, {
+				key: destino,
+				body: enc.encode(arq.xml).buffer as ArrayBuffer,
+				contentType: "application/xml",
+				meta: { tipo: "recebida_nfse", chaveAcesso: lido.nota.chave, origem: "importacao", ambiente: lido.ambiente },
+			});
+			const salvo = await banco.salvarRecebida(
+				db,
+				{ docId: docTitular, environment: lido.ambiente, accessKey: lido.nota.chave },
+				{
+					role: ehTomador ? "destinatario" : "terceiro",
+					emitDoc: lido.nota.emitente.documento,
+					emitName: lido.nota.emitente.nome,
+					emitIe: lido.nota.emitente.ie,
+					issuedAt: lido.nota.emitidaEm,
+					operation: ehTomador ? "entrada" : "saida",
+					value: lido.nota.valor,
+					situation: lido.nota.situacao,
+					protocol: lido.nota.protocolo,
+					authorizedAt: lido.nota.autorizadaEm,
+					xmlKey: destino,
+					extra: { ...existente?.extra, numeroNfse: lido.numeroNfse, serieNfse: lido.serieDps },
+				},
+				agora,
+			);
+			if (existente) {
+				await db.prepare("UPDATE recebidas SET fiscal = NULL WHERE id = ?").bind(salvo.recebida.id).run();
+				atualizadas++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "atualizada",
+					chaveAcesso: lido.nota.chave,
+					ambiente: lido.ambiente,
+					id: salvo.recebida.id,
+					mensagem: "XML completo da NFS-e anexado ao registro.",
+				});
+			} else {
+				importadas++;
+				itens.push({
+					arquivo: arq.nome,
+					status: "importada",
+					chaveAcesso: lido.nota.chave,
+					ambiente: lido.ambiente,
+					id: salvo.recebida.id,
+					mensagem: "NFS-e importada com sucesso.",
 				});
 			}
 			continue;

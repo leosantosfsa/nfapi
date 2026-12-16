@@ -16,6 +16,7 @@ import * as banco from "./emissao/banco";
 import { type ResumoPendencias, processarPendencias } from "./emissao/nfe";
 import { OperacaoError, type Operacoes, abrirOperacoes } from "./operacoes";
 import * as recebidas from "./recebidas/banco";
+import { type CursorDfeExtra, listCursoresExtra, sincronizarDfeExtra } from "./recebidas/dfe-extra";
 import { darCienciaAutomatica, haCienciaPendente, podeRecuperar, sincronizar } from "./recebidas/servico";
 import * as store from "./store";
 import type { Transport } from "./transport";
@@ -56,10 +57,11 @@ async function processarRecebidas(env: AppEnv, ops: Operacoes, cursores: recebid
 
 export async function executarAgendado(env: AppEnv, transport: Transport, agora = Date.now()): Promise<ResumoAgendado | null> {
 	if (!secretIsStrong(env.VAULT_SECRET)) return null;
-	const [pendentes, estados, cursores] = await Promise.all([
+	const [pendentes, estados, cursores, cursoresExtra] = await Promise.all([
 		banco.listPendentesDeContingencia(env.DB, 1),
 		store.listSettingKeys(env.DB, "contingencia_nfce_"),
 		recebidas.listCursores(env.DB),
+		listCursoresExtra(env.DB),
 	]);
 	const haContingencia = pendentes.length > 0 || estados.length > 0;
 	// Entram os que estão na hora de consultar e os que ainda têm ciência automática por
@@ -68,7 +70,8 @@ export async function executarAgendado(env: AppEnv, transport: Transport, agora 
 	for (const c of cursores) {
 		if (c.auto ? c.nextAt <= agora || (c.autoCiencia && (await haCienciaPendente(env.DB, c, agora))) : c.nextAt <= agora && podeRecuperar(c, agora)) automaticos.push(c);
 	}
-	if (!haContingencia && automaticos.length === 0) return null;
+	const extrasProntos: CursorDfeExtra[] = cursoresExtra.filter((c) => c.auto && c.nextAt <= agora);
+	if (!haContingencia && automaticos.length === 0 && extrasProntos.length === 0) return null;
 	try {
 		const ops = await abrirOperacoes(env, transport, "agendador");
 		const resumo: ResumoAgendado = { contingencia: null, recebidas: null };
@@ -76,11 +79,21 @@ export async function executarAgendado(env: AppEnv, transport: Transport, agora 
 			resumo.contingencia = await processarPendencias(env.DB, ops);
 			await store.audit(env.DB, { action: "contingencia.processar", actor: "agendador", outcome: "ok", detail: { ...resumo.contingencia } });
 		}
-		if (automaticos.length > 0) {
-			resumo.recebidas = await processarRecebidas(env, ops, automaticos, agora);
+		if (automaticos.length > 0 || extrasProntos.length > 0) {
+			const rec = automaticos.length > 0
+				? await processarRecebidas(env, ops, automaticos, agora)
+				: { documentos: 0, notasNovas: 0, cienciasRegistradas: 0 };
+			for (const ex of extrasProntos) {
+				const r = await sincronizarDfeExtra(env.DB, env.DOCS, ops, ex, agora);
+				if (!("ok" in r) && r.consultou) {
+					rec.documentos += r.documentos;
+					rec.notasNovas += r.notasNovas;
+				}
+			}
+			resumo.recebidas = rec;
 			// Só fica no histórico a execução que trouxe ou registrou alguma coisa.
-			if (resumo.recebidas.documentos > 0 || resumo.recebidas.cienciasRegistradas > 0) {
-				await store.audit(env.DB, { action: "distribuicao.consultar", actor: "agendador", outcome: "ok", detail: { ...resumo.recebidas } });
+			if (rec.documentos > 0 || rec.cienciasRegistradas > 0) {
+				await store.audit(env.DB, { action: "distribuicao.consultar", actor: "agendador", outcome: "ok", detail: { ...rec } });
 			}
 		}
 		return resumo;

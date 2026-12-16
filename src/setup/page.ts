@@ -296,7 +296,7 @@ export const SETUP_HTML = `<!doctype html>
 						<h2>Importar XML de NF-e e CT-e</h2>
 						<span class="badge" data-tone="neutral">Histórico completo em lotes</span>
 					</div>
-					<p class="muted small">Selecione vários arquivos ou uma pasta inteira com XMLs de NF-e (<code>nfeProc</code>, <code>resNFe</code>, <code>procEventoNFe</code>, <code>resEvento</code>) e CT-e (<code>cteProc</code>, <code>procEventoCTe</code>). O envio é dividido em lotes automáticos e apenas documentos da empresa titular são importados.</p>
+					<p class="muted small">Selecione vários arquivos ou uma pasta inteira com XMLs de NF-e (<code>nfeProc</code>, <code>resNFe</code>, <code>procEventoNFe</code>, <code>resEvento</code>), CT-e (<code>cteProc</code>, <code>procEventoCTe</code>) e NFS-e Nacional (<code>NFSe</code>). O envio é dividido em lotes automáticos e apenas documentos da empresa titular são importados.</p>
 					<form id="rc-import-form">
 						<div class="filters">
 							<div class="field">
@@ -330,7 +330,7 @@ export const SETUP_HTML = `<!doctype html>
 						<div class="field"><label for="rc-situacao">Situação</label>
 							<select id="rc-situacao"><option value="">Todas</option><option value="autorizada">Autorizada</option><option value="cancelada">Cancelada</option><option value="denegada">Denegada</option></select></div>
 						<div class="field"><label for="rc-modelo">Documento</label>
-							<select id="rc-modelo"><option value="">Todos</option><option value="nfe">NF-e (55)</option><option value="cte">CT-e (57/67)</option></select></div>
+							<select id="rc-modelo"><option value="">Todos</option><option value="nfe">NF-e (55)</option><option value="cte">CT-e (57/67)</option><option value="nfse">NFS-e (Nacional)</option></select></div>
 						<div class="field"><label for="rc-xml">Arquivo</label>
 							<select id="rc-xml"><option value="">Todos</option><option value="completo">Com o XML completo</option><option value="resumo">Só o resumo</option></select></div>
 						<div class="field"><label for="rc-ambiente">Ambiente</label>
@@ -605,7 +605,7 @@ export const SETUP_HTML = `<!doctype html>
 				<div class="cfg-panel" role="tabpanel" id="cfg-panel-dfe" data-cfg-panel="dfe" aria-labelledby="cfg-tab-dfe" hidden>
 					<div class="settings">
 						<section class="card wide">
-							<h2>Consulta das notas recebidas (Distribuição DF-e)</h2>
+							<h2>Consulta das notas recebidas (NF-e — Distribuição DF-e)</h2>
 							<p>O cofre baixa do Ambiente Nacional as notas emitidas contra o CNPJ do certificado e as entrega aos seus sistemas pela API.</p>
 							<form id="dfe-form">
 								<div class="grid">
@@ -624,6 +624,40 @@ export const SETUP_HTML = `<!doctype html>
 							</form>
 							<p id="dfe-config-message" role="status"></p>
 							<p class="hint">Se outro sistema também consultar as notas recebidas deste CNPJ (o do contador, um ERP antigo), o Ambiente Nacional pode bloquear as consultas por uma hora a cada desencontro. O cofre não perde documentos por isso: busca um a um os que ficarem para trás. Se o outro sistema já registra a ciência das notas, deixe a ciência automática desligada.</p>
+						</section>
+
+						<section class="card">
+							<h2>CT-e recebidos (<code>CTeDistribuicaoDFe</code>)</h2>
+							<p class="muted small">Busca automaticamente na SEFAZ Nacional os Conhecimentos de Transporte (modelo 57/67) onde a empresa é destinatária, tomadora, remetente, expedidora ou recebedora. O XML já chega completo sem precisar de ciência.</p>
+							<form id="dfe-cte-form">
+								<div class="grid">
+									<div class="field"><label for="dfe-cte-ambiente">Ambiente</label>
+										<select id="dfe-cte-ambiente"><option value="homologacao">Homologação</option><option value="producao">Produção</option></select></div>
+									<div class="field"><label for="dfe-cte-uf">UF do estabelecimento</label>
+										<select id="dfe-cte-uf"></select></div>
+								</div>
+								<label class="check"><input type="checkbox" id="dfe-cte-auto"> Consultar CT-es automaticamente (uma vez por hora)</label>
+								<div class="row">
+									<button type="submit" class="primary">Salvar CT-e</button>
+									<button type="button" id="dfe-cte-sync" class="secondary">Consultar CT-e agora</button>
+								</div>
+							</form>
+							<p id="dfe-cte-config-message" role="status"></p>
+						</section>
+
+						<section class="card">
+							<h2>NFS-e Nacional recebidas (ADN)</h2>
+							<p class="muted small">Consulta no Ambiente de Dados Nacional (<code>adn.nfse.gov.br</code>) as NFS-e Padrão Nacional tomadas ou intermediadas pelo CNPJ do certificado, com geração automática de DANFSe em PDF.</p>
+							<form id="dfe-nfse-form">
+								<div class="field"><label for="dfe-nfse-ambiente">Ambiente</label>
+									<select id="dfe-nfse-ambiente"><option value="homologacao">Homologação (Produção Restrita)</option><option value="producao">Produção</option></select></div>
+								<label class="check"><input type="checkbox" id="dfe-nfse-auto"> Consultar NFS-e Nacional automaticamente</label>
+								<div class="row">
+									<button type="submit" class="primary">Salvar NFS-e</button>
+									<button type="button" id="dfe-nfse-sync" class="secondary">Consultar NFS-e agora</button>
+								</div>
+							</form>
+							<p id="dfe-nfse-config-message" role="status"></p>
 						</section>
 					</div>
 				</div>

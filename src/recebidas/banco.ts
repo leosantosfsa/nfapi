@@ -257,7 +257,12 @@ export interface Recebida {
 	authorizedAt: string | null;
 	summaryKey: string | null;
 	xmlKey: string | null;
-	extra: { manifestacoes?: ManifestacaoRegistrada[]; cienciaAutomatica?: { codigo: string; descricao: string } };
+	extra: {
+		manifestacoes?: ManifestacaoRegistrada[];
+		cienciaAutomatica?: { codigo: string; descricao: string };
+		numeroNfse?: string | null;
+		serieNfse?: string | null;
+	};
 	createdAt: number;
 	updatedAt: number;
 }
@@ -358,7 +363,7 @@ export async function listRecebidas(
 	const { results } = await db
 		.prepare(
 			`SELECT * FROM recebidas WHERE seq > ?1 AND (?2 IS NULL OR environment = ?2) AND (?3 IS NULL OR access_key = ?3)
-			 AND (?5 = 0 OR substr(access_key, 21, 2) = '55')
+			 AND (?5 = 0 OR (length(access_key) = 44 AND substr(access_key, 21, 2) = '55'))
 			 ORDER BY seq ${filtro.recentes ? "DESC" : "ASC"} LIMIT ?4`,
 		)
 		.bind(filtro.depois ?? 0, filtro.environment ?? null, filtro.accessKey ?? null, Math.min(Math.max(filtro.limite ?? 50, 1), 200), filtro.somenteNfe ? 1 : 0)
@@ -374,8 +379,8 @@ export interface FiltroDeRecebidas {
 	situation?: SituacaoRecebida;
 	/** `completo`: com o XML; `resumo`: só o resumo. */
 	xml?: "completo" | "resumo";
-	/** `nfe` (modelo 55) ou `cte` (modelos 57/67). */
-	modelo?: "nfe" | "cte";
+	/** `nfe` (55), `cte` (57/67) ou `nfse` (Nacional). */
+	modelo?: "nfe" | "cte" | "nfse";
 	/** Chave de acesso, número da nota, ou parte do nome ou do CNPJ do emitente. */
 	busca?: string;
 }
@@ -384,9 +389,12 @@ export interface FiltroDeRecebidas {
 const DIA_DA_RECEBIDA = "COALESCE(substr(issued_at, 1, 10), date(created_at / 1000, 'unixepoch', '-3 hours'))";
 const ONDE_RECEBIDAS = `(?1 IS NULL OR ${DIA_DA_RECEBIDA} >= ?1) AND (?2 IS NULL OR ${DIA_DA_RECEBIDA} <= ?2) AND (?3 IS NULL OR environment = ?3)
 	AND (?4 IS NULL OR situation = ?4) AND (?5 IS NULL OR (?5 = 'completo' AND xml_key IS NOT NULL) OR (?5 = 'resumo' AND xml_key IS NULL))
-	AND (?9 IS NULL OR (?9 = 'nfe' AND substr(access_key, 21, 2) = '55') OR (?9 = 'cte' AND substr(access_key, 21, 2) IN ('57', '67')))
+	AND (?9 IS NULL
+	     OR (?9 = 'nfe' AND length(access_key) = 44 AND substr(access_key, 21, 2) = '55')
+	     OR (?9 = 'cte' AND length(access_key) = 44 AND substr(access_key, 21, 2) IN ('57', '67'))
+	     OR (?9 = 'nfse' AND length(access_key) = 50))
 	AND (?6 IS NULL OR access_key = ?6
-	     OR (length(?6) <= 9 AND ?6 NOT GLOB '*[^0-9]*' AND CAST(substr(access_key, 26, 9) AS INTEGER) = CAST(?6 AS INTEGER))
+	     OR (length(?6) <= 9 AND ?6 NOT GLOB '*[^0-9]*' AND ((length(access_key) = 44 AND CAST(substr(access_key, 26, 9) AS INTEGER) = CAST(?6 AS INTEGER)) OR (length(access_key) = 50 AND json_extract(extra, '$.numeroNfse') = CAST(CAST(?6 AS INTEGER) AS TEXT))))
 	     OR emit_doc LIKE ?7 ESCAPE '\\' OR emit_name LIKE ?8 ESCAPE '\\')`;
 
 function parametrosDeRecebidas(f: FiltroDeRecebidas): (string | null)[] {
@@ -422,7 +430,7 @@ export async function listSemCiencia(db: D1Database, c: Cursor, desde: string, l
 	const { results } = await db
 		.prepare(
 			`SELECT * FROM recebidas WHERE doc_id = ? AND environment = ? AND role = 'destinatario' AND situation = 'autorizada'
-			 AND substr(access_key, 21, 2) = '55'
+			 AND length(access_key) = 44 AND substr(access_key, 21, 2) = '55'
 			 AND xml_key IS NULL AND summary_key IS NOT NULL AND substr(authorized_at, 1, 10) >= ?
 			 AND json_extract(extra, '$.manifestacoes') IS NULL AND json_extract(extra, '$.cienciaAutomatica') IS NULL
 			 ORDER BY seq LIMIT ?`,

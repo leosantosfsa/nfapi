@@ -50,7 +50,7 @@ function prioridade(filePath) {
 		const txt = buf.toString("utf8", 0, n).replace(/<\?xml[^?]*\?>/i, "");
 		const m = /<([A-Za-z0-9_:]+)[\s>]/.exec(txt);
 		const root = m ? m[1].replace(/^.*:/, "") : "";
-		if (root === "nfeProc" || root === "cteProc") return 0;
+		if (root === "nfeProc" || root === "cteProc" || root === "NFSe" || root === "CompNFSe") return 0;
 		if (root === "resNFe") return 1;
 		if (root === "procEventoNFe" || root === "procEventoCTe") return 2;
 		if (root === "resEvento") return 3;

@@ -8,6 +8,8 @@ export const SETUP_JS = String.raw`(function () {
 	var state = null;
 	var atualizacao = null;
 	var distribuicoes = [];
+	var distribuicoesCte = [];
+	var distribuicoesNfse = [];
 	var $ = function (id) { return document.getElementById(id); };
 	var ehContador = function () { return Boolean(state && state.perfil === "contador"); };
 
@@ -1085,7 +1087,10 @@ export const SETUP_JS = String.raw`(function () {
 		desconhecimento: "Desconhecimento da operação", nao_realizada: "Operação não realizada"
 	};
 	var rcPagina = 1;
-	UFS.forEach(function (uf) { $("dfe-uf").appendChild(el("option", { value: uf, text: uf })); });
+	UFS.forEach(function (uf) {
+		$("dfe-uf").appendChild(el("option", { value: uf, text: uf }));
+		if ($("dfe-cte-uf")) $("dfe-cte-uf").appendChild(el("option", { value: uf, text: uf }));
+	});
 
 	// Mostra no formulário a configuração do ambiente escolhido.
 	function preencherDistribuicao() {
@@ -1095,6 +1100,37 @@ export const SETUP_JS = String.raw`(function () {
 		$("dfe-ciencia").checked = !!(atual && atual.cienciaAutomatica);
 		$("dfe-ciencia").disabled = !$("dfe-auto").checked;
 		$("dfe-sync").hidden = !atual;
+
+		if ($("dfe-cte-ambiente")) {
+			var atualCte = distribuicoesCte.filter(function (d) { return d.ambiente === $("dfe-cte-ambiente").value; })[0];
+			if (atualCte) $("dfe-cte-uf").value = atualCte.uf;
+			$("dfe-cte-auto").checked = !!(atualCte && atualCte.consultaAutomatica);
+			$("dfe-cte-sync").hidden = !atualCte;
+		}
+		if ($("dfe-nfse-ambiente")) {
+			var atualNfse = distribuicoesNfse.filter(function (d) { return d.ambiente === $("dfe-nfse-ambiente").value; })[0];
+			$("dfe-nfse-auto").checked = !!(atualNfse && atualNfse.consultaAutomatica);
+			$("dfe-nfse-sync").hidden = !atualNfse;
+		}
+	}
+
+	async function sincronizarExtra(tipo, ambiente, botao, destino) {
+		var rotulo = tipo === "cte" ? "SEFAZ Nacional (CT-e)" : "ADN (NFS-e Nacional)";
+		message(destino, "Consultando " + rotulo + "… a primeira conexão pode levar alguns segundos.");
+		try {
+			var r = await busy(botao, function () { return api("POST", "/admin/distribuicao/" + tipo + "/sincronizar", { ambiente: ambiente }); });
+			var d = r.distribuicao;
+			var texto = !r.consultou
+				? "Nada foi consultado: " + (d.proximaConsulta ? "aguardando até " + date(d.proximaConsulta) + "." : "já em dia.")
+				: (r.documentos > 0
+					? plural(r.documentos, "documento recebido", "documentos recebidos") + ", " + plural(r.notasNovas, "documento novo", "documentos novos") + "."
+					: "Nenhum documento novo" + (d.mensagem ? " (" + d.mensagem.codigo + ": " + d.mensagem.descricao + ")" : "") + ".");
+			await renderDistribuicao();
+			message(destino, texto, r.consultou && !d.bloqueada ? "ok" : "warn");
+			if ($("rc-linhas").isConnected && !document.querySelector('[data-view="recebidas"]').hidden) await renderRecebidas();
+		} catch (err) {
+			message(destino, err.message, "error");
+		}
 	}
 
 	async function sincronizar(ambiente, botao, destino) {
@@ -1118,10 +1154,13 @@ export const SETUP_JS = String.raw`(function () {
 
 	async function renderDistribuicao() {
 		var data = await api("GET", "/admin/distribuicao");
-		distribuicoes = data.distribuicoes;
+		distribuicoes = data.distribuicoes || [];
+		distribuicoesCte = data.distribuicoesCte || [];
+		distribuicoesNfse = data.distribuicoesNfse || [];
 		var estado = $("dfe-status");
 		clear(estado);
-		$("dfe-vazio").hidden = distribuicoes.length > 0;
+		var totalCursores = distribuicoes.length + distribuicoesCte.length + distribuicoesNfse.length;
+		$("dfe-vazio").hidden = totalCursores > 0;
 		distribuicoes.forEach(function (d) {
 			var partes = [d.consultaAutomatica ? "consulta automática ligada" + (d.cienciaAutomatica ? ", com ciência automática" : "") : "consulta só quando pedida"];
 			if (d.ultimaConsulta) partes.push("última consulta em " + date(d.ultimaConsulta) + (d.mensagem ? " (" + d.mensagem.codigo + ": " + d.mensagem.descricao + ")" : ""));
@@ -1131,7 +1170,25 @@ export const SETUP_JS = String.raw`(function () {
 			consultar.addEventListener("click", function () { sincronizar(d.ambiente, consultar, "dfe-message"); });
 			estado.appendChild(el("li", {}, [
 				el("span", {}, [
-					el("strong", { text: (d.ambiente === "producao" ? "Produção" : "Homologação") + " · CNPJ " + documento(d.cnpj) + " · " + d.uf }),
+					el("strong", { text: "NF-e · " + (d.ambiente === "producao" ? "Produção" : "Homologação") + " · CNPJ " + documento(d.cnpj) + " · " + d.uf }),
+					el("span", { class: "detail", text: partes.join(" · ") })
+				]),
+				el("span", { class: "acts" }, [
+					selo(d.bloqueada ? "Bloqueada" : (d.consultaAutomatica ? "Automática" : "Manual"), d.bloqueada ? "danger" : (d.consultaAutomatica ? "success" : "neutral")),
+					ehContador() ? null : consultar
+				])
+			]));
+		});
+		distribuicoesCte.concat(distribuicoesNfse).forEach(function (d) {
+			var mod = d.tipo === "cte" ? "CT-e" : "NFS-e ADN";
+			var partes = [d.consultaAutomatica ? "consulta automática ligada" : "consulta manual", "NSU " + d.ultimoNsu + (d.maiorNsu > 0 ? " / " + d.maiorNsu : "")];
+			if (d.ultimaConsulta) partes.push("última em " + date(d.ultimaConsulta) + (d.mensagem ? " (" + d.mensagem.codigo + ": " + d.mensagem.descricao + ")" : ""));
+			if (d.proximaConsulta) partes.push("próxima a partir de " + date(d.proximaConsulta));
+			var consultar = el("button", { type: "button", class: "secondary small-button", text: "Consultar agora" });
+			consultar.addEventListener("click", function () { sincronizarExtra(d.tipo, d.ambiente, consultar, "dfe-message"); });
+			estado.appendChild(el("li", {}, [
+				el("span", {}, [
+					el("strong", { text: mod + " · " + (d.ambiente === "producao" ? "Produção" : "Homologação") + " · CNPJ " + documento(d.cnpj) + (d.tipo === "cte" ? " · " + d.uf : "") }),
 					el("span", { class: "detail", text: partes.join(" · ") })
 				]),
 				el("span", { class: "acts" }, [
@@ -1169,10 +1226,12 @@ export const SETUP_JS = String.raw`(function () {
 		$("rc-resumo").textContent = plural(r.total, "documento", "documentos") + " · " + dinheiro(r.valor) + (r.semXml > 0 ? " · " + r.semXml + " só com o resumo" : "");
 		r.itens.forEach(function (n) {
 			var s = situacaoDaRecebida(n);
-			var docRotulo = (n.modelo === "cte" ? "CT-e nº " : "NF-e nº ") + n.numero;
+			var docRotulo = (n.modelo === "cte" ? "CT-e nº " : (n.modelo === "nfse" ? "NFS-e nº " : "NF-e nº ")) + n.numero;
 			var manifTexto = n.modelo === "cte"
 				? "Não se aplica (CT-e)"
-				: (n.manifestacao ? MANIFESTACOES[n.manifestacao.tipo] : (n.papel === "terceiro" ? "Não se aplica" : "Sem manifestação"));
+				: (n.modelo === "nfse"
+					? "Não se aplica (NFS-e)"
+					: (n.manifestacao ? MANIFESTACOES[n.manifestacao.tipo] : (n.papel === "terceiro" ? "Não se aplica" : "Sem manifestação")));
 			corpo.appendChild(linha([
 				celula(dia(n.emitidaEm), hora(n.emitidaEm), "nowrap"),
 				celula(docRotulo, "série " + n.serie + " · " + (n.ambiente === "producao" ? "produção" : "homologação")),
@@ -1459,10 +1518,150 @@ export const SETUP_JS = String.raw`(function () {
 		if (opts.montarAbaEventos) opts.montarAbaEventos(pEv);
 	}
 
+	function renderAnaliticoNfse(corpo, nf, opts) {
+		clear(corpo);
+		$("drawer").classList.add("wide");
+
+		var badges = el("div", { class: "nfe-badges" }, [
+			selo(opts.situacaoSelo[0], opts.situacaoSelo[1]),
+			selo(nf.geral.ambiente === "producao" ? "Produção" : "Homologação", nf.geral.ambiente === "producao" ? "info" : "neutral"),
+			selo("NFS-e Nacional", "neutral")
+		]);
+		var copiarBtn = el("button", { type: "button", class: "secondary small-button", text: "Copiar chave" });
+		copiarBtn.addEventListener("click", async function () {
+			try {
+				await navigator.clipboard.writeText(nf.geral.chave);
+				copiarBtn.textContent = "Copiada";
+				setTimeout(function () { copiarBtn.textContent = "Copiar chave"; }, 2000);
+			} catch (e) {}
+		});
+		corpo.appendChild(el("div", { class: "nfe-toolbar" }, [
+			el("div", { class: "nfe-toolbar-left" }, [
+				badges,
+				el("div", { class: "nfe-chave-bar" }, [
+					el("span", { class: "nfe-chave", text: nf.geral.chaveFormatada || nf.geral.chave }),
+					copiarBtn
+				])
+			]),
+			el("div", { class: "nfe-toolbar-acts" }, opts.acoesTop || [])
+		]));
+		aviso(corpo, "drawer-message");
+		if (opts.feito) message("drawer-message", opts.feito, "ok");
+
+		var tabsDef = [
+			["resumo", "Resumo e Retenções"],
+			["partes", "Prestador e Tomador"],
+			["servico", "Serviço e Eventos"]
+		];
+		var tabBar = el("div", { class: "nfe-tabs", role: "tablist", "aria-label": "Seções da NFS-e" });
+		var panels = {};
+		function ativarAbaNfse(chave) {
+			Array.prototype.slice.call(tabBar.children).forEach(function (b) {
+				b.setAttribute("aria-selected", b.getAttribute("data-nfe-tab") === chave ? "true" : "false");
+			});
+			Object.keys(panels).forEach(function (k) { panels[k].hidden = k !== chave; });
+		}
+		tabsDef.forEach(function (t, i) {
+			var btn = el("button", { type: "button", class: "nfe-tab", role: "tab", "data-nfe-tab": t[0], "aria-selected": i === 0 ? "true" : "false", text: t[1] });
+			btn.addEventListener("click", function () { ativarAbaNfse(t[0]); });
+			tabBar.appendChild(btn);
+			var p = el("div", { class: "nfe-panel" });
+			p.hidden = i !== 0;
+			panels[t[0]] = p;
+		});
+		corpo.appendChild(tabBar);
+		Object.keys(panels).forEach(function (k) { corpo.appendChild(panels[k]); });
+
+		var v = nf.valores;
+		var pRes = panels.resumo;
+		pRes.appendChild(el("div", { class: "nfe-kpis" }, [
+			kpiNfe("Valor do serviço", dinheiro(v.vServ), v.vDescIncond + v.vDescCond > 0 ? "Desconto: " + dinheiro(v.vDescIncond + v.vDescCond) : null, true),
+			kpiNfe("Valor líquido", dinheiro(v.vLiq), v.vTotalRet > 0 ? "Retenções: " + dinheiro(v.vTotalRet) : "Sem retenções"),
+			kpiNfe("ISSQN", dinheiro(v.vISSQN), v.issRetido ? "Retido na fonte" : "Devido pelo prestador"),
+			kpiNfe("Tributos federais", dinheiro(v.vPis + v.vCofins + v.vRetCP + v.vRetIRRF + v.vRetCSLL), "Carga total: " + pct(v.cargaTributariaPct))
+		]));
+		pRes.appendChild(el("div", { class: "nfe-sec" }, [
+			el("h3", { text: "Dados gerais da NFS-e" }),
+			dados([
+				["Número NFS-e", nf.geral.numero],
+				["DPS / Série", (nf.geral.numeroDps || "—") + " · série " + (nf.geral.serieDps || "—")],
+				["Competência", nf.geral.competencia],
+				["Emissão / Processamento", (nf.geral.emitidaEm ? date(nf.geral.emitidaEm) : "—") + (nf.geral.processadaEm ? " · proc. " + date(nf.geral.processadaEm) : "")],
+				["Locais (Emissão / Prestação / Incid.)", [nf.geral.localEmissao, nf.geral.localPrestacao, nf.geral.localIncidencia].filter(Boolean).join(" · ")],
+				["Tributação nacional", [nf.geral.codigoTributacao, nf.geral.descricaoTributacao].filter(Boolean).join(" — ")],
+				["nDFSe", nf.geral.nDFSe, "mono"]
+			].concat(opts.dadosExtrasResumo || []))
+		]));
+
+		var linhasTrib = [
+			["ISSQN (Alíq. " + pct(v.pAliqAplic) + ")", v.vBC, v.vISSQN, v.issRetido ? "Retido" : "Próprio"],
+			["PIS", 0, v.vPis, "Federal"],
+			["COFINS", 0, v.vCofins, "Federal"],
+			["INSS / CP Retido", 0, v.vRetCP, "Retenção"],
+			["IRRF Retido", 0, v.vRetIRRF, "Retenção"],
+			["CSLL Retido", 0, v.vRetCSLL, "Retenção"],
+			["IBS (Reforma Tributária)", 0, v.vIBS, "RTC"],
+			["CBS (Reforma Tributária)", 0, v.vCBS, "RTC"]
+		].filter(function (row, idx) { return idx === 0 || row[2] > 0; });
+		pRes.appendChild(el("div", { class: "nfe-sec flush" }, [
+			el("h3", { text: "Tributos e retenções na fonte" }),
+			el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [
+						el("th", { text: "Tributo" }), el("th", { text: "Natureza" }),
+						el("th", { class: "num", text: "Base" }), el("th", { class: "num", text: "Valor" })
+					])]),
+					el("tbody", {}, linhasTrib.map(function (rw) {
+						return el("tr", {}, [
+							el("td", { text: rw[0] }),
+							el("td", { text: rw[3] }),
+							el("td", { class: "num", text: rw[1] > 0 ? dinheiro(rw[1]) : "—" }),
+							el("td", { class: "num", text: dinheiro(rw[2]) })
+						]);
+					}))
+				])
+			])
+		]));
+
+		var ar = nf.analiseRegime;
+		var regNodes = [
+			el("div", { class: "nfe-regime-head" }, [
+				el("strong", { text: ar.titulo }),
+				ar.regimeConfigurado ? selo(ar.regimeConfigurado, "info") : (ehContador() ? selo("Regime não configurado", "neutral") : el("a", { href: "#configuracao", class: "small", text: "Configurar regime" }))
+			]),
+			el("p", { text: ar.resumo })
+		];
+		if (ar.alertas && ar.alertas.length > 0) {
+			regNodes.push(el("ul", { class: "nfe-alerts" }, ar.alertas.map(function (al) { return el("li", { text: al }); })));
+		}
+		pRes.appendChild(el("div", { class: "nfe-regime-box" }, regNodes));
+
+		var pPartes = panels.partes;
+		var cardsNfse = [
+			cardParticipanteCte("Prestador do serviço", nf.prestador),
+			cardParticipanteCte("Tomador do serviço", nf.tomador),
+			cardParticipanteCte("Intermediário", nf.intermediario)
+		].filter(Boolean);
+		pPartes.appendChild(el("div", { class: "nfe-parties" }, cardsNfse));
+
+		var pServ = panels.servico;
+		pServ.appendChild(el("div", { class: "nfe-sec" }, [
+			el("h3", { text: "Discriminação do serviço" }),
+			dados([
+				["Código nacional (cTribNac)", nf.geral.codigoTributacao, "mono"],
+				["Código municipal (cTribMun)", nf.servico.codigoMunicipal, "mono"],
+				["Código NBS", nf.servico.codigoNbs, "mono"]
+			]),
+			nf.servico.descricao ? el("pre", { class: "nfe-pre", text: nf.servico.descricao }) : null
+		]));
+		if (opts.montarAbaEventos) opts.montarAbaEventos(pServ);
+	}
+
 	async function abrirRecebida(resumo, tr, feito) {
 		var ehCte = resumo.modelo === "cte";
-		var kicker = (ehCte ? "CT-e recebido" : "NF-e recebida") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação");
-		var tituloDoc = (ehCte ? "CT-e nº " : "NF-e nº ") + resumo.numero + " · série " + resumo.serie;
+		var ehNfse = resumo.modelo === "nfse";
+		var kicker = (ehCte ? "CT-e recebido" : (ehNfse ? "NFS-e recebida" : "NF-e recebida")) + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação");
+		var tituloDoc = (ehCte ? "CT-e nº " : (ehNfse ? "NFS-e nº " : "NF-e nº ")) + resumo.numero + " · série " + resumo.serie;
 		var corpo = abrirDetalhe(kicker, tituloDoc, tr, resumo.xmlDisponivel);
 		var d;
 		try {
@@ -1474,6 +1673,42 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		var n = d.nota;
 		var s = situacaoDaRecebida(n);
+
+		if (d.analiticoNfse) {
+			var btnXmlNfse = el("button", { type: "button", class: "secondary small-button", text: "XML da NFS-e" });
+			btnXmlNfse.addEventListener("click", function () {
+				busy(btnXmlNfse, function () { return baixarDe("/admin/recebidas/arquivo?id=" + encodeURIComponent(n.id), n.chaveAcesso + "-nfse.xml"); })
+					.catch(function (err) { message("drawer-message", err.message, "error"); });
+			});
+			var btnPdfNfse = el("button", { type: "button", class: "secondary small-button", text: "DANFSe (PDF)" });
+			btnPdfNfse.addEventListener("click", function () {
+				busy(btnPdfNfse, function () { return baixarDe("/admin/recebidas/arquivo?id=" + encodeURIComponent(n.id) + "&tipo=danfe", n.chaveAcesso + "-danfse.pdf"); })
+					.catch(function (err) { message("drawer-message", err.message, "error"); });
+			});
+			renderAnaliticoNfse(corpo, d.analiticoNfse, {
+				situacaoSelo: s,
+				acoesTop: [btnXmlNfse, btnPdfNfse],
+				feito: feito,
+				dadosExtrasResumo: [
+					["Papel da empresa", n.papel === "terceiro" ? "Prestadora / Intermediária" : "Tomadora do serviço"],
+					["Chegou ao cofre", date(n.recebidaEm)]
+				],
+				montarAbaEventos: function (pEv) {
+					if (d.eventos.length > 0) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Eventos registrados na NFS-e" }),
+							el("ul", { class: "timeline" }, d.eventos.map(function (e) {
+								return el("li", {}, [
+									el("strong", { text: e.descricao || ("Evento " + e.codigo) }),
+									el("span", { class: "sub", text: (e.registradoEm ? date(e.registradoEm) : "") })
+								]);
+							}))
+						]));
+					}
+				}
+			});
+			return;
+		}
 
 		if (d.analiticoCte) {
 			var btnXmlCte = el("button", { type: "button", class: "secondary small-button", text: "XML do CT-e" });
@@ -2406,7 +2641,7 @@ export const SETUP_JS = String.raw`(function () {
 		var limpo = (cabecalho || "").replace(/<\?xml[^?]*\?>/i, "");
 		var m = /<([A-Za-z0-9_:]+)[\s>]/.exec(limpo);
 		var root = m ? m[1].replace(/^.*:/, "") : "";
-		if (root === "nfeProc" || root === "cteProc") return 0;
+		if (root === "nfeProc" || root === "cteProc" || root === "NFSe" || root === "CompNFSe") return 0;
 		if (root === "resNFe") return 1;
 		if (root === "procEventoNFe" || root === "procEventoCTe") return 2;
 		if (root === "resEvento") return 3;
@@ -2700,6 +2935,50 @@ export const SETUP_JS = String.raw`(function () {
 	$("dfe-sync").addEventListener("click", function (ev) {
 		sincronizar($("dfe-ambiente").value, ev.currentTarget, "dfe-config-message");
 	});
+
+	if ($("dfe-cte-form")) {
+		$("dfe-cte-ambiente").addEventListener("change", preencherDistribuicao);
+		$("dfe-cte-form").addEventListener("submit", async function (ev) {
+			ev.preventDefault();
+			var pedido = {
+				ambiente: $("dfe-cte-ambiente").value,
+				uf: $("dfe-cte-uf").value,
+				consultaAutomatica: $("dfe-cte-auto").checked
+			};
+			try {
+				await busy(ev.submitter, function () { return api("PUT", "/admin/distribuicao/cte", pedido); });
+				await renderDistribuicao();
+				message("dfe-cte-config-message", "Configuração de CT-e salva.", "ok");
+			} catch (err) {
+				message("dfe-cte-config-message", err.message, "error");
+			}
+		});
+		$("dfe-cte-sync").addEventListener("click", function (ev) {
+			sincronizarExtra("cte", $("dfe-cte-ambiente").value, ev.currentTarget, "dfe-cte-config-message");
+		});
+	}
+
+	if ($("dfe-nfse-form")) {
+		$("dfe-nfse-ambiente").addEventListener("change", preencherDistribuicao);
+		$("dfe-nfse-form").addEventListener("submit", async function (ev) {
+			ev.preventDefault();
+			var pedido = {
+				ambiente: $("dfe-nfse-ambiente").value,
+				uf: "BA",
+				consultaAutomatica: $("dfe-nfse-auto").checked
+			};
+			try {
+				await busy(ev.submitter, function () { return api("PUT", "/admin/distribuicao/nfse", pedido); });
+				await renderDistribuicao();
+				message("dfe-nfse-config-message", "Configuração de NFS-e Nacional salva.", "ok");
+			} catch (err) {
+				message("dfe-nfse-config-message", err.message, "error");
+			}
+		});
+		$("dfe-nfse-sync").addEventListener("click", function (ev) {
+			sincronizarExtra("nfse", $("dfe-nfse-ambiente").value, ev.currentTarget, "dfe-nfse-config-message");
+		});
+	}
 
 	$("contador-gerar").addEventListener("click", function () {
 		var alfa = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";

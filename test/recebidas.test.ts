@@ -561,7 +561,7 @@ describe("painel: notas recebidas", () => {
 		const resumoDaNota = resumo(chave);
 		an.fila = [{ nsu: 1, schema: "resNFe_v1.01.xsd", xml: resumoDaNota }];
 		an.porChave[chave] = notaCompleta(chave);
-		expect((await admin("GET", "/admin/distribuicao")).json).toEqual({ distribuicoes: [], recebidas: [] });
+		expect((await admin("GET", "/admin/distribuicao")).json).toEqual({ distribuicoes: [], distribuicoesCte: [], distribuicoesNfse: [], recebidas: [] });
 		expect((await admin("POST", "/admin/distribuicao/sincronizar", { ambiente: "homologacao" })).json.error.code).toBe("distribuicao_nao_configurada");
 		await configurar();
 		expect((await admin("POST", "/admin/distribuicao/sincronizar", { ambiente: "homologacao" })).json).toMatchObject({ consultou: true, notasNovas: 1 });

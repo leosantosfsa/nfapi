@@ -12,6 +12,7 @@ import type { Ambiente } from "./fiscal/dados";
 import { type SituacaoRecebida, modeloDaChave } from "./nfe/distribuicao";
 import * as recebidas from "./recebidas/banco";
 import { analisarXmlCte } from "./recebidas/detalhe-cte";
+import { analisarXmlNfse } from "./recebidas/detalhe-nfse";
 import { analisarXmlNfe } from "./recebidas/detalhe-xml";
 import * as store from "./store";
 
@@ -184,7 +185,7 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 		const situacao = c.req.query("situacao");
 		const xml = c.req.query("xml");
 		const modeloRaw = c.req.query("modelo");
-		const modelo = modeloRaw === "nfe" || modeloRaw === "cte" ? modeloRaw : undefined;
+		const modelo = modeloRaw === "nfe" || modeloRaw === "cte" || modeloRaw === "nfse" ? modeloRaw : undefined;
 		const p = pagina(c);
 		const r = await recebidas.buscarRecebidas(
 			c.env.DB,
@@ -211,9 +212,10 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 			nota.xmlKey ? store.getDocument(c.env.DOCS, nota.xmlKey) : Promise.resolve(null),
 		]);
 		const xmlTexto = xmlObj ? await xmlObj.text() : null;
-		const ehCte = modeloDaChave(nota.accessKey) === "cte";
-		const analitico = xmlTexto && !ehCte ? analisarXmlNfe(xmlTexto, regime, "recebida") : null;
-		const analiticoCte = xmlTexto && ehCte ? analisarXmlCte(xmlTexto, regime) : null;
+		const modelo = modeloDaChave(nota.accessKey);
+		const analitico = xmlTexto && modelo === "nfe" ? analisarXmlNfe(xmlTexto, regime, "recebida") : null;
+		const analiticoCte = xmlTexto && modelo === "cte" ? analisarXmlCte(xmlTexto, regime) : null;
+		const analiticoNfse = xmlTexto && modelo === "nfse" ? analisarXmlNfse(xmlTexto, regime) : null;
 		return c.json({
 			nota: recebidaJson(nota),
 			eventos: eventos.map((d) => ({
@@ -226,6 +228,7 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 			})),
 			analitico,
 			analiticoCte,
+			analiticoNfse,
 			regimeTributario: regime,
 		});
 	});
