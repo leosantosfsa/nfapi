@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes deste projeto estão documentadas abaixo.
 
+## [0.11.5] - 2026-12-16
+
+### DF-e automático de CT-e e NFS-e Nacional (ADN), Importação XML em lote, Visualizador Analítico, Regime Tributário e APIs /v1
+
+- **Visão Geral responsiva para mobile e Regime Tributário da empresa:** ajustes de layout mobile em `/setup#visao-geral` e configuração do regime tributário (**MEI**, **Simples Nacional** com anexo e alíquota efetiva, **Lucro Presumido** e **Lucro Real**) em `/setup#configuracao`, preservada no Backup & Restore.
+- **Visualizador analítico estilo Portal NF-e (Emitidas e Recebidas):** detalhamento completo de itens, CFOP, CST/CSOSN, impostos clássicos, Reforma Tributária (IBS/CBS/IS), retenções e análise por regime tributário para **NF-e**, **NFC-e**, **CT-e** e **NFS-e Nacional** em `/setup#recebidas` e `/setup#emitidas`.
+- **Importação manual e em lote de XMLs (`POST /admin/recebidas/importar` e `tools/importar-xml.mjs`):** suporte ao histórico completo de **NF-e** (`nfeProc`, `resNFe`, `procEventoNFe`, `resEvento`), **CT-e / CT-e OS** (`cteProc`, `procEventoCTe`) e **NFS-e Nacional** (`NFSe` / `CompNFSe`), com validação estrita pelo CNPJ do certificado instalado e roteamento/reclassificação automática de NFS-es emitidas pelo próprio titular para **Notas emitidas**.
+- **Busca automática DF-e de CT-e e NFS-e Nacional (ADN):** sincronização automática via cron e sob demanda para **CT-e** (`CTeDistribuicaoDFe` SOAP 1.2 mTLS) e **NFS-e Nacional** (`ADN /contribuintes/DFe/{NSU}` com decodificação GZip/Base64 e eventos de cancelamento), com cursores independentes salvos em `settings`, DANFSe em PDF para NFS-e recebidas e configuração dedicada na aba **DF-e**.
+- **Atualização das APIs `/v1/*`, exportação contábil e OpenAPI:** suporte a `?modelo=nfe|cte|nfse|todos` em `GET /v1/nfe-recebidas` (padrão `nfe` mantido), DANFSe em `GET /v1/nfe-recebidas/:id/danfe`, `distribuicoesCte` e `distribuicoesNfse` em `GET /v1/distribuicao` e `/admin/painel/resumo`, nova rota `POST /v1/distribuicao/:tipo/sincronizar`, correção de série/número/sufixos de CT-e e NFS-e na exportação ZIP/XLSX e sincronização completa de `/v1/openapi.json` e `docs/openapi.json` (incluindo DANFSe e DACCE PDF).
+
 ## [0.11.4] - 2026-12-15
 
 ### Material Design 3 responsivo, Tema Claro/Escuro, Backup & Restore criptografado e Configuração em abas

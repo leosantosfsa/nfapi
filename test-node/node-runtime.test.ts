@@ -11,6 +11,7 @@ import { NodeMtlsTransport } from "../src/node/mtls-transport";
 import { createFsR2Bucket } from "../src/node/r2-fs";
 import { normalizeRequestOrigin, startNodeServer } from "../src/node/server";
 import { inspecionarBackup } from "../src/backup";
+import { VAULT_VERSION } from "../src/protocol";
 import { DOCS_JS, SETUP_JS } from "../src/setup/page";
 import { TransportError } from "../src/transport";
 import { crc32 } from "../src/zip";
@@ -310,7 +311,7 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			const atualizacaoRes = await fetch(`${baseUrl}/admin/atualizacao`, { headers: adminHeaders });
 			expect(atualizacaoRes.status).toBe(200);
 			expect(await atualizacaoRes.json()).toMatchObject({
-				instalada: "0.11.4",
+				instalada: VAULT_VERSION,
 				canal: "leosantosfsa/nfapi@main",
 				suportaGatilho: false,
 			});
@@ -455,7 +456,7 @@ describe("servidor HTTP Node.js ponta a ponta", () => {
 			});
 			expect(downRes.status).toBe(200);
 			const resumo = await inspecionarBackup(new Uint8Array(await downRes.arrayBuffer()), senhaBackup);
-			expect(resumo.versaoSistema).toBe("0.11.4");
+			expect(resumo.versaoSistema).toBe(VAULT_VERSION);
 
 			// Bloqueia path traversal e remove arquivo válido
 			expect((await fetch(`${baseUrl}/admin/backup/automaticos/..%2Fnfapi.sqlite`, { headers: adminHeaders })).status).toBe(404);

@@ -1,6 +1,6 @@
 # Cofre NFapi · InterNF
 
-**Versão atual:** `v0.11.4` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
+**Versão atual:** `v0.11.5` · [Histórico de alterações (CHANGELOG)](CHANGELOG.md)
 
 O **Cofre NFapi (InterNF)** é um emissor próprio de notas fiscais eletrônicas (**NF-e**, **NFC-e** e **NFS-e Padrão Nacional**): guarda o certificado digital A1 cifrado, expõe a API REST (`/v1/...`) para os seus sistemas, monta e assina os XML, transmite por mTLS diretamente ao governo (SEFAZ, Ambiente Nacional e SEFIN Nacional) e arquiva os documentos — sem serviços intermediários.
 
@@ -8,14 +8,22 @@ O **Cofre NFapi (InterNF)** é um emissor próprio de notas fiscais eletrônicas
 
 ---
 
-## Novidades da versão `v0.11.4`
+## Novidades da versão `v0.11.5`
+
+- **Visão Geral mobile e Regime Tributário da empresa:** ajustes de layout responsivo em `/setup#visao-geral` e configuração tributária (**MEI**, **Simples Nacional**, **Lucro Presumido** e **Lucro Real**) em `/setup#configuracao`, preservada no Backup & Restore.
+- **Visualizador analítico completo (Emitidas e Recebidas):** detalhamento estilo Portal NF-e de itens, CFOP, CST/CSOSN, tributos clássicos, IBS/CBS/IS e retenções para **NF-e**, **NFC-e**, **CT-e** e **NFS-e Nacional**.
+- **Importação manual/em lote de XMLs (`tools/importar-xml.mjs` e `/setup#recebidas`):** histórico completo de NF-e, CT-e e NFS-e Nacional com validação por CNPJ e roteamento automático de NFS-es emitidas pelo próprio titular para **Notas emitidas**.
+- **Busca automática DF-e de CT-e e NFS-e Nacional (ADN):** sincronização agendada e manual para `CTeDistribuicaoDFe` e `ADN /contribuintes/DFe/{NSU}`, DANFSe em PDF em recebidas e cartões próprios na aba **DF-e**.
+- **APIs `/v1/*`, exportação contábil e OpenAPI atualizados:** filtro `?modelo=` em `GET /v1/nfe-recebidas`, `POST /v1/distribuicao/:tipo/sincronizar`, correção de séries/números de CT-e e NFS-e na exportação ZIP/XLSX e contrato OpenAPI atualizado.
+
+<details>
+<summary>Resumo das edições anteriores (v0.11.4, v0.11.3 e v0.11.2-1)</summary>
+
+#### `v0.11.4` (2026-12-15)
 
 - **Visual Material Design 3 responsivo e alternador de tema:** superfícies tonais quentes derivadas do laranja **InterNF** nos modos claro e escuro, botões em pílula, campos *outlined*, *Side Sheet* deslizante, alternador manual de tema compartilhado entre login, `/setup` e `/docs` e barra de navegação inferior no mobile.
 - **Backup & Restore completo criptografado e rotação automática:** exportação portátil em arquivo `.internf` (`AES-256-GCM` + `PBKDF2` + `GZip` + integridade SHA-256) que re-cifra o certificado A1 e o gatilho de build para qualquer `VAULT_SECRET`, restauração em 2 etapas (prévia + confirmação `RESTAURAR`) e rotina diária automática em disco no Docker/Portainer (`BACKUP_PASSWORD` e `BACKUP_RETENTION_DAYS`).
 - **Tela de Configuração organizada em abas:** refatoração de `/setup#configuracao` em 5 abas (*Certificado e Ambiente*, *Emissão e Logotipo*, *Notas Recebidas (DF-e)*, *Acessos* e *Backup e Restauração*) com rolagem fluida no mobile e navegação por teclado.
-
-<details>
-<summary>Resumo das edições anteriores (v0.11.3 e v0.11.2-1)</summary>
 
 #### `v0.11.3` (2026-12-10)
 

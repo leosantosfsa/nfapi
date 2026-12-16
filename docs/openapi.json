@@ -2,7 +2,7 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "InterNF",
-		"version": "0.11.4",
+		"version": "0.11.5",
 		"description": "API de emissão, distribuição DF-e e consulta de documentos fiscais do InterNF (cofre próprio na conta Cloudflare ou servidor Node do emitente). Todas as chamadas levam uma chave de API criada na tela /setup. O cofre não calcula imposto: o sistema que chama informa bases, alíquotas e valores; o cofre numera, monta o XML, soma os totais, assina, transmite e arquiva. Erros vêm sempre como `{ \"erro\": { \"codigo\", \"mensagem\" } }`.",
 		"license": {
 			"name": "MIT"

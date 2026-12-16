@@ -7,6 +7,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
 	{
+		versao: "0.11.5",
+		data: "2026-12-16",
+		titulo: "DF-e automático de CT-e e NFS-e ADN, Importação XML, Visualizador Analítico, Regime Tributário e APIs /v1",
+		itens: [
+			"Visão Geral responsiva para mobile e Regime Tributário da empresa: ajustes no layout móvel em #visao-geral e configuração de MEI, Simples Nacional (anexo e alíquota efetiva), Lucro Presumido e Lucro Real em #configuracao, integrada ao Backup & Restore.",
+			"Visualizador analítico estilo Portal NF-e em Emitidas e Recebidas: leitura completa de itens, CFOP, CST/CSOSN, impostos clássicos, Reforma Tributária (IBS/CBS/IS), retenções e enquadramento por regime para NF-e, NFC-e, CT-e e NFS-e Nacional.",
+			"Importação manual e em lote de XMLs (/admin/recebidas/importar e tools/importar-xml.mjs): histórico completo de NF-e (nfeProc, resNFe, procEventoNFe, resEvento), CT-e (cteProc, procEventoCTe) e NFS-e Nacional, com validação pelo CNPJ do certificado e roteamento/reclassificação automática de NFS-es emitidas pelo próprio titular para Notas emitidas.",
+			"Busca automática DF-e de CT-e e NFS-e Nacional (ADN): sincronização via cron e manual para CTeDistribuicaoDFe (mTLS SOAP 1.2) e ADN /contribuintes/DFe/{NSU} (GZip/Base64 e eventos de cancelamento), cursores independentes, DANFSe em PDF para recebidas e cartões dedicados na aba DF-e.",
+			"Atualização das APIs /v1, exportação contábil e OpenAPI: parâmetro ?modelo= em GET /v1/nfe-recebidas (padrão nfe preservado), DANFSe em /v1/nfe-recebidas/:id/danfe, cursores extras em /v1/distribuicao e /admin/painel/resumo, POST /v1/distribuicao/:tipo/sincronizar, correção da exportação XLSX/ZIP para CT-e e NFS-e e contrato OpenAPI atualizado (DANFSe e DACCE PDF).",
+		],
+	},
+	{
 		versao: "0.11.4",
 		data: "2026-12-15",
 		titulo: "Material Design 3 responsivo, Backup & Restore criptografado e Configuração em abas",
