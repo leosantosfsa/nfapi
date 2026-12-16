@@ -239,3 +239,63 @@ export function lerDocumento(xml: string): DocumentoLido {
 			return { tipo: "outro" };
 	}
 }
+
+export type LeituraNfeImportavel =
+	| {
+			ok: true;
+			ambiente: Ambiente;
+			nota: DadosDaNota;
+			destinatarioCnpj: string | null;
+			destinatarioCpf: string | null;
+	  }
+	| { ok: false; codigo: string; mensagem: string };
+
+/** Valida e lê uma NF-e autorizada (`nfeProc`, modelo 55) enviada para importação manual. */
+export function lerNfeImportavel(xml: string): LeituraNfeImportavel {
+	const raiz = raizDoXml(xml);
+	if (!raiz) return { ok: false, codigo: "xml_invalido", mensagem: "O arquivo não contém um XML válido." };
+	if (raiz.localName === "NFe") {
+		return { ok: false, codigo: "xml_sem_protocolo", mensagem: "Envie o XML autorizado com protocolo (nfeProc), não o rascunho da NF-e." };
+	}
+	if (raiz.localName !== "nfeProc") {
+		return { ok: false, codigo: "xml_nao_suportado", mensagem: "Arquivo não é uma NF-e autorizada (nfeProc)." };
+	}
+	const inf = primeiro(raiz, "infNFe");
+	const chave = (atributo(inf, "Id") ?? "").replace(/^NFe/, "");
+	if (!inf || !CHAVE.test(chave)) {
+		return { ok: false, codigo: "chave_invalida", mensagem: "XML sem chave de acesso válida em infNFe." };
+	}
+	const ide = filho(inf, "ide");
+	const modelo = texto(ide, "mod") ?? chave.slice(20, 22);
+	if (modelo !== "55") {
+		return { ok: false, codigo: "modelo_nao_suportado", mensagem: "Apenas NF-e (modelo 55) pode ser importada em Notas recebidas." };
+	}
+	const tpAmb = texto(ide, "tpAmb");
+	if (tpAmb !== "1" && tpAmb !== "2") {
+		return { ok: false, codigo: "ambiente_invalido", mensagem: "XML sem identificação de ambiente (tpAmb) válida." };
+	}
+	const prot = primeiro(filho(raiz, "protNFe"), "infProt");
+	const situacao = situacaoDoProtocolo(texto(prot, "cStat"));
+	if (!prot || !situacao) {
+		return { ok: false, codigo: "xml_sem_protocolo", mensagem: "O XML não possui protocolo de autorização/denegação válido em protNFe." };
+	}
+	const emit = filho(inf, "emit");
+	const dest = filho(inf, "dest");
+	return {
+		ok: true,
+		ambiente: tpAmb === "1" ? "producao" : "homologacao",
+		nota: {
+			chave,
+			emitente: { documento: documentoDe(emit), nome: texto(emit, "xNome") ?? null, ie: texto(emit, "IE") ?? null },
+			destinatario: documentoDe(dest),
+			emitidaEm: texto(ide, "dhEmi") ?? null,
+			operacao: operacao(texto(ide, "tpNF")),
+			valor: valor(texto(primeiro(filho(inf, "total"), "ICMSTot"), "vNF")),
+			situacao,
+			protocolo: texto(prot, "nProt") ?? null,
+			autorizadaEm: texto(prot, "dhRecbto") ?? null,
+		},
+		destinatarioCnpj: texto(dest, "CNPJ") ?? null,
+		destinatarioCpf: texto(dest, "CPF") ?? null,
+	};
+}

@@ -1,0 +1,374 @@
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { type AppEnv, createApp } from "../src/app";
+import { montarChave } from "../src/nfe/chave";
+import * as recebidasBanco from "../src/recebidas/banco";
+import { analisarXmlNfe } from "../src/recebidas/detalhe-xml";
+import { SETUP_JS } from "../src/setup/page";
+import * as store from "../src/store";
+import { CNPJ_TESTE, SENHA_TESTE, pfxModerno } from "./helpers";
+
+const ORIGIN = "https://cofre.exemplo.workers.dev";
+const FORNECEDOR = "44555666000181";
+const FILIAL_TESTE = `${CNPJ_TESTE.slice(0, 8)}000262`;
+const OUTRO_CNPJ = "99888777000155";
+const SENHA_CONTADOR = "contador-teste-forte-2026";
+const SENHA_BACKUP = "BackupForte#2026!";
+
+const NS = 'xmlns="http://www.portalfiscal.inf.br/nfe"';
+
+function chaveDe(cnpj: string, modelo: "55" | "65", numero: number): string {
+	return montarChave({ cUF: "35", emissao: "2026-12-10", cnpj, modelo, serie: 1, numero, tpEmis: "1", cNF: "12345678" });
+}
+
+function xmlNfeCompleta(opts: {
+	chave: string;
+	emitCnpj?: string;
+	destCnpj?: string | null;
+	modelo?: "55" | "65";
+	tpAmb?: "1" | "2";
+	crt?: "1" | "3" | "4";
+	idDest?: "1" | "2";
+}): string {
+	const modelo = opts.modelo ?? "55";
+	const tpAmb = opts.tpAmb ?? "2";
+	const emitCnpj = opts.emitCnpj ?? FORNECEDOR;
+	const crt = opts.crt ?? "3";
+	const idDest = opts.idDest ?? "2";
+	const destBloco =
+		opts.destCnpj === null
+			? ""
+			: `<dest><CNPJ>${opts.destCnpj ?? CNPJ_TESTE}</CNPJ><xNome>Destinatario Teste Ltda</xNome><indIEDest>1</indIEDest><IE>111222333444</IE><email>fiscal@teste.com.br</email><enderDest><xLgr>Av Paulista</xLgr><nro>1000</nro><xBairro>Bela Vista</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01310100</CEP></enderDest></dest>`;
+
+	return (
+		`<nfeProc ${NS} versao="4.00"><NFe><infNFe Id="NFe${opts.chave}" versao="4.00">` +
+		`<ide><cUF>35</cUF><cNF>12345678</cNF><natOp>VENDA DE MERCADORIA</natOp><mod>${modelo}</mod><serie>1</serie><nNF>${Number(opts.chave.slice(25, 34))}</nNF>` +
+		`<dhEmi>2026-12-10T10:15:00-03:00</dhEmi><dhSaiEnt>2026-12-10T11:00:00-03:00</dhSaiEnt><tpNF>1</tpNF><idDest>${idDest}</idDest><tpAmb>${tpAmb}</tpAmb><finNFe>1</finNFe><indPres>1</indPres></ide>` +
+		`<emit><CNPJ>${emitCnpj}</CNPJ><xNome>Fornecedor Analitico SA</xNome><xFant>Fornecedor Fantasia</xFant><IE>123456789012</IE><CRT>${crt}</CRT><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit></emit>` +
+		destBloco +
+		`<det nItem="1"><prod><cProd>P001</cProd><cEAN>7891234567890</cEAN><xProd>Notebook Corporativo</xProd><NCM>84713019</NCM><CEST>2103000</CEST><CFOP>6102</CFOP><uCom>UN</uCom><qCom>2.0000</qCom><vUnCom>1000.00</vUnCom><vProd>2000.00</vProd><vDesc>100.00</vDesc><vFrete>50.00</vFrete></prod>` +
+		`<imposto><vTotTrib>450.00</vTotTrib><ICMS><ICMS10><orig>0</orig><CST>10</CST><vBC>1950.00</vBC><pICMS>12.00</pICMS><vICMS>234.00</vICMS><vBCST>2500.00</vBCST><pICMSST>18.00</pICMSST><vICMSST>216.00</vICMSST><vFCPST>25.00</vFCPST></ICMS10></ICMS>` +
+		`<IPI><IPITrib><CST>50</CST><vBC>2000.00</vBC><pIPI>5.00</pIPI><vIPI>100.00</vIPI></IPITrib></IPI>` +
+		`<PIS><PISAliq><CST>01</CST><vBC>1900.00</vBC><pPIS>1.65</pPIS><vPIS>31.35</vPIS></PISAliq></PIS>` +
+		`<COFINS><COFINSAliq><CST>01</CST><vBC>1900.00</vBC><pCOFINS>7.60</pCOFINS><vCOFINS>144.40</vCOFINS></COFINSAliq></COFINS>` +
+		`<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>1900.00</vBC><gIBS><gIBSUF><pIBSUF>0.10</pIBSUF><vIBSUF>1.90</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.00</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>1.90</vIBS></gIBS><gCBS><pCBS>0.90</pCBS><vCBS>17.10</vCBS></gCBS></gIBSCBS></IBSCBS></imposto><infAdProd>Garantia 12 meses</infAdProd></det>` +
+		`<det nItem="2"><prod><cProd>P002</cProd><xProd>Mouse Sem Fio</xProd><NCM>84716053</NCM><CFOP>6403</CFOP><uCom>UN</uCom><qCom>5.0000</qCom><vUnCom>40.00</vUnCom><vProd>200.00</vProd></prod>` +
+		`<imposto><ICMS><ICMS60><orig>0</orig><CST>60</CST></ICMS60></ICMS><IPI><IPINT><CST>53</CST></IPINT></IPI><PIS><PISNT><CST>04</CST></PISNT></PIS><COFINS><COFINSNT><CST>04</CST></COFINSNT></COFINS></imposto></det>` +
+		`<total><ICMSTot><vBC>1950.00</vBC><vICMS>234.00</vICMS><vFCP>0.00</vFCP><vBCST>2500.00</vBCST><vST>216.00</vST><vFCPST>25.00</vFCPST><vProd>2200.00</vProd><vFrete>50.00</vFrete><vSeg>0.00</vSeg><vDesc>100.00</vDesc><vII>0.00</vII><vIPI>100.00</vIPI><vPIS>31.35</vPIS><vCOFINS>144.40</vCOFINS><vOutro>0.00</vOutro><vNF>2491.00</vNF><vNFTot>2510.00</vNFTot><vTotTrib>450.00</vTotTrib></ICMSTot>` +
+		`<IBSCBSTot><vBCIBSCBS>1900.00</vBCIBSCBS><gIBS><gIBSUF><vIBSUF>1.90</vIBSUF></gIBSUF><gIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>1.90</vIBS></gIBS><gCBS><vCBS>17.10</vCBS></gCBS></IBSCBSTot></total>` +
+		`<transp><modFrete>0</modFrete><transporta><CNPJ>55666777000199</CNPJ><xNome>Transportadora Rapida</xNome><UF>SP</UF></transporta><vol><qVol>2</qVol><esp>CAIXA</esp><pesoL>4.500</pesoL><pesoB>5.200</pesoB></vol></transp>` +
+		`<cobr><fat><nFat>FAT-100</nFat><vOrig>2491.00</vOrig><vDesc>0.00</vDesc><vLiq>2491.00</vLiq></fat><dup><nDup>001</nDup><dVenc>2027-01-10</dVenc><vDup>2491.00</vDup></dup></cobr>` +
+		`<pag><detPag><tPag>17</tPag><vPag>2500.00</vPag><dPag>2026-12-10</dPag></detPag><vTroco>9.00</vTroco></pag>` +
+		`<infAdic><infCpl>Documento emitido para conferencia fiscal.</infCpl></infAdic>` +
+		`</infNFe></NFe>` +
+		`<protNFe versao="4.00"><infProt><tpAmb>${tpAmb}</tpAmb><chNFe>${opts.chave}</chNFe><dhRecbto>2026-12-10T10:16:00-03:00</dhRecbto><nProt>135260000012345</nProt><digVal>digestTeste=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe></nfeProc>`
+	);
+}
+
+async function limparTudo(destinoEnv: AppEnv = env) {
+	const docs = await destinoEnv.DB.prepare("SELECT key FROM documents").all<{ key: string }>();
+	const keysToDelete = docs.results.map((d) => `docs/${d.key}`);
+	if (keysToDelete.length) await destinoEnv.DOCS.delete(keysToDelete);
+	await destinoEnv.DB.batch(
+		["exportacoes", "dfe_documentos", "recebidas", "dfe_cursores", "inutilizacoes", "emissions", "series", "api_keys", "documents", "settings", "audit", "certificate"].map((t) =>
+			destinoEnv.DB.prepare(`DELETE FROM ${t}`),
+		),
+	);
+}
+
+const fakeTransport = {
+	async transmit() {
+		throw new Error("não deveria transmitir neste teste");
+	},
+};
+
+let app: ReturnType<typeof createApp>;
+
+const admin = (path: string, init: RequestInit = {}, secret = env.VAULT_SECRET) =>
+	app.request(ORIGIN + path, { ...init, headers: { ...init.headers, authorization: `Bearer ${secret}` } }, env);
+
+beforeEach(async () => {
+	app = createApp(() => fakeTransport);
+	await limparTudo(env);
+});
+
+describe("painel JS compilação estrita (CSP / String.raw)", () => {
+	it("gera SETUP_JS sintaticamente válido", () => {
+		expect(() => new Function(SETUP_JS)).not.toThrow();
+		expect(SETUP_JS).not.toContain("innerHTML");
+	});
+});
+
+describe("leitura analítica estilo Portal NF-e (detalhe-xml.ts)", () => {
+	it("extrai itens, impostos clássicos e RTC (IBS/CBS), resumos CFOP/CST, transporte e pagamentos", () => {
+		const chave = chaveDe(FORNECEDOR, "55", 101);
+		const xml = xmlNfeCompleta({ chave });
+		const regimeReal: store.RegimeTributarioConfig = {
+			regime: "lucro_real",
+			crt: "3",
+			anexoSimples: null,
+			aliquotaEfetiva: null,
+			atualizadoEm: "2026-12-16T00:00:00.000Z",
+		};
+		const d = analisarXmlNfe(xml, regimeReal, "recebida");
+		expect(d).not.toBeNull();
+		expect(d?.geral.chave).toBe(chave);
+		expect(d?.geral.modelo).toBe("55");
+		expect(d?.geral.protocolo).toBe("135260000012345");
+		expect(d?.emitente.documento).toBe(FORNECEDOR);
+		expect(d?.destinatario?.documento).toBe(CNPJ_TESTE);
+		expect(d?.totais.vNF).toBe(2491);
+		expect(d?.totais.vNFTot).toBe(2510);
+		expect(d?.totais.vICMS).toBe(234);
+		expect(d?.totais.vST).toBe(216);
+		expect(d?.totais.vFCPST).toBe(25);
+		expect(d?.totais.vIPI).toBe(100);
+		expect(d?.totais.vPIS).toBe(31.35);
+		expect(d?.totais.vCOFINS).toBe(144.4);
+		expect(d?.totais.vIBS).toBe(1.9);
+		expect(d?.totais.vCBS).toBe(17.1);
+		expect(d?.totais.totalTributosDestacados).toBe(769.75);
+		expect(d?.itens).toHaveLength(2);
+		expect(d?.itens[0]?.impostos.ibscbs?.vCBS).toBe(17.1);
+		expect(d?.resumoCfop.map((c) => c.cfop)).toEqual(["6102", "6403"]);
+		expect(d?.resumoCst.map((c) => c.cst)).toEqual(["10", "60"]);
+		expect(d?.cobranca.pagamentos[0]?.tPagLabel).toContain("PIX");
+		expect(d?.cobranca.vTroco).toBe(9);
+		expect(d?.analiseRegime.creditosEstimados).toEqual({
+			icms: 234,
+			pisCofins: 175.75,
+			ibsCbs: 19,
+			observacao: expect.any(String),
+		});
+		expect(d?.analiseRegime.alertas.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it("trata NFC-e sem destinatário, alerta divergência de CRT em emitidas e devolve null para não-NFe", () => {
+		const chave = chaveDe(CNPJ_TESTE, "65", 22);
+		const xml = xmlNfeCompleta({ chave, emitCnpj: CNPJ_TESTE, destCnpj: null, modelo: "65", crt: "3", idDest: "1" });
+		const simples: store.RegimeTributarioConfig = {
+			regime: "simples_nacional",
+			crt: "1",
+			anexoSimples: "I",
+			aliquotaEfetiva: 6.5,
+			atualizadoEm: "2026-12-16T00:00:00.000Z",
+		};
+		const d = analisarXmlNfe(xml, simples, "emitida");
+		expect(d?.destinatario).toBeNull();
+		expect(d?.analiseRegime.alertas.some((a) => a.includes("Divergência de CRT"))).toBe(true);
+		expect(analisarXmlNfe("<NFSe><infNFSe /></NFSe>", simples, "emitida")).toBeNull();
+	});
+});
+
+describe("regime tributário da empresa e backup", () => {
+	it("salva regime tributário no painel, bloqueia Contador e preserva no Backup & Restore", async () => {
+		expect(
+			(
+				await admin("/admin/contador", {
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ senha: SENHA_CONTADOR }),
+				})
+			).status,
+		).toBe(200);
+
+		// Contador não altera regime (403)
+		const negado = await admin(
+			"/admin/regime",
+			{ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ regime: "mei" }) },
+			SENHA_CONTADOR,
+		);
+		expect(negado.status).toBe(403);
+
+		// Admin define Simples Nacional
+		const saveSimples = await admin("/admin/regime", {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ regime: "simples_nacional", anexoSimples: "III", aliquotaEfetiva: 8.4 }),
+		});
+		expect(saveSimples.status).toBe(200);
+		const j1 = (await saveSimples.json()) as { regimeTributario: store.RegimeTributarioConfig };
+		expect(j1.regimeTributario).toMatchObject({ regime: "simples_nacional", crt: "1", anexoSimples: "III", aliquotaEfetiva: 8.4 });
+
+		// Contador lê via /admin/status
+		const stContador = await admin("/admin/status", {}, SENHA_CONTADOR);
+		expect(stContador.status).toBe(200);
+		expect(((await stContador.json()) as { regimeTributario: store.RegimeTributarioConfig }).regimeTributario.regime).toBe("simples_nacional");
+
+		// Troca para Lucro Presumido limpa campos do Simples
+		const savePresumido = await admin("/admin/regime", {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ regime: "lucro_presumido", anexoSimples: "I", aliquotaEfetiva: 5 }),
+		});
+		const j2 = (await savePresumido.json()) as { regimeTributario: store.RegimeTributarioConfig };
+		expect(j2.regimeTributario).toMatchObject({ regime: "lucro_presumido", crt: "3", anexoSimples: null, aliquotaEfetiva: null });
+
+		// Exporta backup, limpa e restaura -> regime preservado
+		const expRes = await admin("/admin/backup", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ senha: SENHA_BACKUP }),
+		});
+		expect(expRes.status).toBe(200);
+		const backupBytes = new Uint8Array(await expRes.arrayBuffer());
+
+		await limparTudo(env);
+		expect(await store.getRegimeTributario(env.DB)).toBeNull();
+
+		const restFd = new FormData();
+		restFd.append("arquivo", new File([backupBytes], "cofre.internf"));
+		restFd.append("senha", SENHA_BACKUP);
+		restFd.append("confirmacao", "RESTAURAR");
+		expect((await admin("/admin/backup/restaurar", { method: "POST", body: restFd })).status).toBe(200);
+		expect((await store.getRegimeTributario(env.DB))?.regime).toBe("lucro_presumido");
+	});
+});
+
+describe("importação de XML de NF-e recebidas (Regra 1) e visualizador analítico em recebidas e emitidas (Regra 2)", () => {
+	it("exige certificado, restringe pelo CNPJ titular/filial, atualiza resumo existente e bloqueia Contador", async () => {
+		const chaveTitular = chaveDe(FORNECEDOR, "55", 501);
+		const xmlTitular = xmlNfeCompleta({ chave: chaveTitular, destCnpj: CNPJ_TESTE });
+
+		// Sem certificado -> 409
+		const fdSemCert = new FormData();
+		fdSemCert.append("xml", new File([xmlTitular], "nota1.xml", { type: "application/xml" }));
+		expect((await admin("/admin/recebidas/importar", { method: "POST", body: fdSemCert })).status).toBe(409);
+
+		// Instala certificado e senha de contador
+		const pfxForm = new FormData();
+		pfxForm.append("pfx", new File([pfxModerno()], "a1.pfx"));
+		pfxForm.append("password", SENHA_TESTE);
+		expect((await admin("/admin/certificate", { method: "POST", body: pfxForm })).status).toBe(200);
+		expect(
+			(
+				await admin("/admin/contador", {
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ senha: SENHA_CONTADOR }),
+				})
+			).status,
+		).toBe(200);
+
+		// Contador bloqueado (403)
+		const fdContador = new FormData();
+		fdContador.append("xml", new File([xmlTitular], "nota1.xml"));
+		expect((await admin("/admin/recebidas/importar", { method: "POST", body: fdContador }, SENHA_CONTADOR)).status).toBe(403);
+
+		// Seed prévio de nota só com resumo e manifestação para testar upgrade para XML completo
+		const chaveResumo = chaveDe(FORNECEDOR, "55", 502);
+		const { recebida: notaResumo } = await recebidasBanco.salvarRecebida(
+			env.DB,
+			{ docId: CNPJ_TESTE, environment: "homologacao", accessKey: chaveResumo },
+			{
+				role: "destinatario",
+				emitDoc: FORNECEDOR,
+				emitName: "Fornecedor",
+				value: 2491,
+				situation: "autorizada",
+				summaryKey: `recebidas/homologacao/${chaveResumo}/resumo.xml`,
+				extra: {
+					manifestacoes: [{ tipo: "ciencia", sequencia: 1, protocolo: "891260000111", em: "2026-12-10T12:00:00Z", justificativa: null, documentKey: null, origem: "admin" }],
+				},
+			},
+		);
+
+		const chaveFilial = chaveDe(FORNECEDOR, "55", 503);
+		const xmlFilial = xmlNfeCompleta({ chave: chaveFilial, destCnpj: FILIAL_TESTE });
+		const xmlResumoUpgrade = xmlNfeCompleta({ chave: chaveResumo, destCnpj: CNPJ_TESTE });
+		const xmlTerceiro = xmlNfeCompleta({ chave: chaveDe(FORNECEDOR, "55", 504), destCnpj: OUTRO_CNPJ });
+		const xmlNfce = xmlNfeCompleta({ chave: chaveDe(FORNECEDOR, "65", 505), destCnpj: CNPJ_TESTE, modelo: "65" });
+		const xmlSemProtocolo = "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe" + chaveDe(FORNECEDOR, "55", 506) + "\" versao=\"4.00\"></infNFe></NFe>";
+
+		const lote = new FormData();
+		lote.append("xml", new File([xmlTitular], "titular.xml"));
+		lote.append("xml", new File([xmlFilial], "filial.xml"));
+		lote.append("xml", new File([xmlResumoUpgrade], "upgrade.xml"));
+		lote.append("xml", new File([xmlTerceiro], "terceiro.xml"));
+		lote.append("xml", new File([xmlNfce], "nfce.xml"));
+		lote.append("xml", new File([xmlSemProtocolo], "rascunho.xml"));
+
+		const res = await admin("/admin/recebidas/importar", { method: "POST", body: lote });
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as {
+			total: number;
+			importadas: number;
+			atualizadas: number;
+			jaExistiam: number;
+			erros: number;
+			itens: Array<{ arquivo: string; status: string; codigo?: string; id?: string }>;
+		};
+		expect(body.total).toBe(6);
+		expect(body.importadas).toBe(2);
+		expect(body.atualizadas).toBe(1);
+		expect(body.erros).toBe(3);
+
+		const byName = Object.fromEntries(body.itens.map((i) => [i.arquivo, i]));
+		expect(byName["titular.xml"]?.status).toBe("importada");
+		expect(byName["filial.xml"]?.status).toBe("importada");
+		expect(byName["upgrade.xml"]?.status).toBe("atualizada");
+		expect(byName["terceiro.xml"]).toMatchObject({ status: "erro", codigo: "destinatario_divergente" });
+		expect(byName["nfce.xml"]).toMatchObject({ status: "erro", codigo: "modelo_nao_suportado" });
+		expect(byName["rascunho.xml"]).toMatchObject({ status: "erro", codigo: "xml_sem_protocolo" });
+
+		// Upgrade preservou a manifestação anterior
+		const atualizada = await recebidasBanco.getRecebida(env.DB, notaResumo.id);
+		expect(atualizada?.xmlKey).toBe(`recebidas/homologacao/${chaveResumo}/nfe.xml`);
+		expect(atualizada?.extra.manifestacoes).toHaveLength(1);
+
+		// Reenvio da mesma nota é idempotente
+		const reenvio = new FormData();
+		reenvio.append("xml", new File([xmlTitular], "titular.xml"));
+		const resRe = await admin("/admin/recebidas/importar", { method: "POST", body: reenvio });
+		const bodyRe = (await resRe.json()) as { jaExistiam: number; itens: Array<{ status: string }> };
+		expect(bodyRe.jaExistiam).toBe(1);
+		expect(bodyRe.itens[0]?.status).toBe("ja_existia");
+
+		// Visualizador analítico em GET /admin/painel/recebidas/:id
+		const detRes = await admin(`/admin/painel/recebidas/${byName["titular.xml"]?.id}`);
+		expect(detRes.status).toBe(200);
+		const det = (await detRes.json()) as { analitico: { itens: unknown[]; totais: { vNF: number } } | null };
+		expect(det.analitico?.itens).toHaveLength(2);
+		expect(det.analitico?.totais.vNF).toBe(2491);
+	});
+
+	it("expõe analítico em GET /admin/painel/emitidas/:id para NF-e/NFC-e e mantém null para NFS-e (Regra 2)", async () => {
+		const chave = chaveDe(CNPJ_TESTE, "55", 77);
+		const xml = xmlNfeCompleta({ chave, emitCnpj: CNPJ_TESTE, destCnpj: FORNECEDOR });
+		const docKey = `nfe/homologacao/${chave}/nfe.xml`;
+		await store.putDocument(env.DB, env.DOCS, {
+			key: docKey,
+			body: new TextEncoder().encode(xml).buffer as ArrayBuffer,
+			contentType: "application/xml",
+			meta: { tipo: "nfe", chaveAcesso: chave, ambiente: "homologacao", numero: 77, serie: 1, valor: 2491 },
+		});
+		const idNfe = "nfe_teste_analitico_1";
+		await env.DB
+			.prepare(
+				`INSERT INTO emissions (id, doc_id, kind, environment, serie, number, document_id, status, access_key, fiscal_number, messages, document_key, request_hash, protocol, extra, created_at, updated_at, issued_at, issued_day, value)
+				 VALUES (?, ?, 'nfe', 'homologacao', '1', 77, ?, 'autorizada', ?, '77', '[]', ?, 'h1', '135260000012345', '{}', ?, ?, '2026-12-10T10:15:00-03:00', '2026-12-10', 2491)`,
+			)
+			.bind(idNfe, CNPJ_TESTE, idNfe, chave, docKey, Date.now(), Date.now())
+			.run();
+
+		const detNfe = await admin(`/admin/painel/emitidas/${idNfe}`);
+		expect(detNfe.status).toBe(200);
+		const jsonNfe = (await detNfe.json()) as { analitico: { itens: unknown[]; resumoCfop: unknown[] } | null };
+		expect(jsonNfe.analitico?.itens).toHaveLength(2);
+		expect(jsonNfe.analitico?.resumoCfop).toHaveLength(2);
+
+		const idNfse = "nfs_teste_sem_analitico";
+		await env.DB
+			.prepare(
+				`INSERT INTO emissions (id, doc_id, kind, environment, serie, number, document_id, status, access_key, fiscal_number, messages, document_key, request_hash, protocol, extra, created_at, updated_at, issued_at, issued_day, value)
+				 VALUES (?, ?, 'nfse', 'homologacao', '1', 12, ?, 'autorizada', 'NFSECHAVE1', '12', '[]', NULL, 'h2', NULL, '{}', ?, ?, '2026-12-10T10:15:00-03:00', '2026-12-10', 500)`,
+			)
+			.bind(idNfse, CNPJ_TESTE, idNfse, Date.now(), Date.now())
+			.run();
+
+		const detNfse = await admin(`/admin/painel/emitidas/${idNfse}`);
+		expect(detNfse.status).toBe(200);
+		const jsonNfse = (await detNfse.json()) as { analitico: unknown };
+		expect(jsonNfse.analitico).toBeNull();
+	});
+});

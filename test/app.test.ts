@@ -146,7 +146,7 @@ describe("acesso", () => {
 			expect((await admin(rota, { method })).status).toBe(404);
 		}
 		const status = (await (await admin("/admin/status")).json()) as Json;
-		expect(Object.keys(status).sort()).toEqual(["allowProduction", "certificate", "perfil", "version"]);
+		expect(Object.keys(status).sort()).toEqual(["allowProduction", "certificate", "perfil", "regimeTributario", "version"]);
 		expect(status.perfil).toBe("admin");
 	});
 });

@@ -11,6 +11,7 @@ import * as banco from "./emissao/banco";
 import type { Ambiente } from "./fiscal/dados";
 import type { SituacaoRecebida } from "./nfe/distribuicao";
 import * as recebidas from "./recebidas/banco";
+import { analisarXmlNfe } from "./recebidas/detalhe-xml";
 import * as store from "./store";
 
 type C = Context<Ctx>;
@@ -149,6 +150,15 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 		const e = await banco.getEmission(c.env.DB, c.req.param("id"));
 		if (!e) return c.json({ error: { code: "nao_encontrado", message: "Nota inexistente neste cofre." } }, 404);
 		const detalhe = e.kind === "nfse" ? null : nfeJson(e);
+		const [arquivos, regime] = await Promise.all([
+			e.accessKey ? store.listArquivosDaNota(c.env.DB, e.accessKey) : Promise.resolve([]),
+			store.getRegimeTributario(c.env.DB),
+		]);
+		const xmlKey = e.kind === "nfe" || e.kind === "nfce"
+			? (arquivos.find((a) => a.tipo === "nfe" || a.tipo === "nfce")?.key ?? e.documentKey)
+			: null;
+		const xmlObj = xmlKey ? await store.getDocument(c.env.DOCS, xmlKey) : null;
+		const analitico = xmlObj ? analisarXmlNfe(await xmlObj.text(), regime, "emitida") : null;
 		return c.json({
 			nota: {
 				...emitidaJson(e),
@@ -161,7 +171,9 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 				criadaEm: new Date(e.createdAt).toISOString(),
 				atualizadaEm: new Date(e.updatedAt).toISOString(),
 			},
-			arquivos: e.accessKey ? await store.listArquivosDaNota(c.env.DB, e.accessKey) : [],
+			arquivos,
+			analitico,
+			regimeTributario: regime,
 		});
 	});
 
@@ -189,7 +201,12 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 	app.get("/admin/painel/recebidas/:id", async (c) => {
 		const nota = await recebidas.getRecebida(c.env.DB, c.req.param("id"));
 		if (!nota) return c.json({ error: { code: "nao_encontrado", message: "Nota inexistente neste cofre." } }, 404);
-		const eventos = await recebidas.listDocumentos(c.env.DB, { environment: nota.environment, accessKey: nota.accessKey, eventos: true, limite: 100 });
+		const [eventos, regime, xmlObj] = await Promise.all([
+			recebidas.listDocumentos(c.env.DB, { environment: nota.environment, accessKey: nota.accessKey, eventos: true, limite: 100 }),
+			store.getRegimeTributario(c.env.DB),
+			nota.xmlKey ? store.getDocument(c.env.DOCS, nota.xmlKey) : Promise.resolve(null),
+		]);
+		const analitico = xmlObj ? analisarXmlNfe(await xmlObj.text(), regime, "recebida") : null;
 		return c.json({
 			nota: recebidaJson(nota),
 			eventos: eventos.map((d) => ({
@@ -200,6 +217,8 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 				protocolo: d.detail.protocolo ?? null,
 				autor: d.detail.autor ?? null,
 			})),
+			analitico,
+			regimeTributario: regime,
 		});
 	});
 }

@@ -158,7 +158,7 @@ export const SETUP_JS = String.raw`(function () {
 	// ---------- Detalhe (painel lateral) ----------
 
 	var linhaAberta = null;
-	function abrirDetalhe(rotulo, titulo, tr) {
+	function abrirDetalhe(rotulo, titulo, tr, largo) {
 		if (linhaAberta) linhaAberta.removeAttribute("aria-selected");
 		linhaAberta = tr || null;
 		if (linhaAberta) linhaAberta.setAttribute("aria-selected", "true");
@@ -166,6 +166,8 @@ export const SETUP_JS = String.raw`(function () {
 		$("drawer-title").textContent = titulo;
 		clear($("drawer-body"));
 		$("drawer-body").appendChild(el("p", { class: "muted", text: "Carregando…" }));
+		if (largo) $("drawer").classList.add("wide");
+		else $("drawer").classList.remove("wide");
 		$("drawer").hidden = false;
 		$("backdrop").hidden = false;
 		$("backdrop").classList.add("over");
@@ -176,6 +178,7 @@ export const SETUP_JS = String.raw`(function () {
 		if (linhaAberta) { linhaAberta.removeAttribute("aria-selected"); linhaAberta.focus(); }
 		linhaAberta = null;
 		$("drawer").hidden = true;
+		$("drawer").classList.remove("wide");
 		$("backdrop").classList.remove("over");
 		$("backdrop").hidden = !$("sidebar").classList.contains("open");
 	}
@@ -273,6 +276,11 @@ export const SETUP_JS = String.raw`(function () {
 		if (!ehContador() && atualizacao && atualizacao.suportaGatilho !== false && !atualizacao.gatilhoConfigurado) item("warning", "Falta um passo da instalação", "Configure a atualização por um clique.", "#atualizacao", "Configurar");
 		if (r.resumosPendentes > 0) item("neutral", "Organizando o histórico", plural(r.resumosPendentes, "nota antiga ainda aparece", "notas antigas ainda aparecem") + " sem o destinatário na listagem.");
 		$("vg-atencao-vazio").hidden = lista.children.length > 0;
+		var side = document.querySelector(".overview-side");
+		if (side) {
+			if (lista.children.length > 0) side.classList.add("has-alerts");
+			else side.classList.remove("has-alerts");
+		}
 	}
 
 	async function renderVisao() {
@@ -423,8 +431,462 @@ export const SETUP_JS = String.raw`(function () {
 		correcao.focus();
 	}
 
+	function pct(v) { return v === null || v === undefined ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%"; }
+	function numFmt(v, casas) {
+		if (v === null || v === undefined) return "—";
+		return Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas || 2, maximumFractionDigits: casas || 2 });
+	}
+	function kpiNfe(rotulo, valor, detalhe, destaque) {
+		return el("div", { class: "nfe-kpi" + (destaque ? " accent" : "") }, [
+			el("span", { text: rotulo }),
+			el("strong", { text: valor }),
+			detalhe ? el("small", { text: detalhe }) : null
+		]);
+	}
+	function formatarEnderecoCompleto(e) {
+		if (!e) return "—";
+		var partes = [e.logradouro, e.numero, e.complemento, e.bairro].filter(Boolean).join(", ");
+		var cid = [e.municipio, e.uf].filter(Boolean).join(" / ");
+		return [partes, cid].filter(Boolean).join(" — ") || "—";
+	}
+	function cardParty(titulo, p, extra) {
+		var pares = [
+			["Razão social", p.nome],
+			["Nome fantasia", p.fantasia],
+			["CNPJ / CPF", p.documento ? documento(p.documento) : null, "mono"],
+			["Inscrição estadual", p.ie, "mono"]
+		].concat(extra || []).concat([
+			["Endereço", formatarEnderecoCompleto(p.endereco)],
+			["Município / UF", [p.endereco && p.endereco.municipio, p.endereco && p.endereco.uf].filter(Boolean).join(" / ")],
+			["Código IBGE mun.", p.endereco && p.endereco.codigoMunicipio, "mono"],
+			["CEP", p.endereco && p.endereco.cep, "mono"],
+			["Telefone", p.endereco && p.endereco.fone]
+		]);
+		return el("div", { class: "nfe-party" }, [el("h3", { text: titulo }), dados(pares)]);
+	}
+	function cardTributoItem(titulo, cst, bc, aliq, valor, extra) {
+		return el("div", { class: "nfe-tax-card" }, [
+			el("strong", { text: titulo + (cst ? " (CST " + cst + ")" : "") }),
+			el("span", { text: "Base: " + dinheiro(bc) + " · Alíq: " + pct(aliq) }),
+			el("span", { text: "Valor: " + dinheiro(valor) + (extra ? " · " + extra : "") })
+		]);
+	}
+
+	function renderAnaliticoNfe(corpo, a, opts) {
+		clear(corpo);
+		$("drawer").classList.add("wide");
+
+		// Barra superior estilo Portal: situação, ambiente, chave copiável e ações.
+		var badges = el("div", { class: "nfe-badges" }, [
+			selo(opts.situacaoSelo[0], opts.situacaoSelo[1]),
+			selo(a.geral.ambiente === "producao" ? "Produção" : "Homologação", a.geral.ambiente === "producao" ? "info" : "neutral"),
+			selo(a.geral.modelo === "65" ? "NFC-e 65" : "NF-e 55", "neutral"),
+			a.geral.tipoOperacaoLabel !== "—" ? selo(a.geral.tipoOperacaoLabel, "neutral") : null
+		]);
+		var copiarBtn = el("button", { type: "button", class: "secondary small-button", text: "Copiar chave" });
+		copiarBtn.addEventListener("click", async function () {
+			try {
+				await navigator.clipboard.writeText(a.geral.chave);
+				copiarBtn.textContent = "Copiada";
+				setTimeout(function () { copiarBtn.textContent = "Copiar chave"; }, 2000);
+			} catch (e) {}
+		});
+		var toolbar = el("div", { class: "nfe-toolbar" }, [
+			el("div", { class: "nfe-toolbar-left" }, [
+				badges,
+				el("div", { class: "nfe-chave-bar" }, [
+					el("span", { class: "nfe-chave", text: a.geral.chaveFormatada || a.geral.chave }),
+					copiarBtn
+				])
+			]),
+			el("div", { class: "nfe-toolbar-acts" }, opts.acoesTop || [])
+		]);
+		corpo.appendChild(toolbar);
+
+		if (opts.avisoTopo) corpo.appendChild(opts.avisoTopo);
+		aviso(corpo, "drawer-message");
+		if (opts.feito) message("drawer-message", opts.feito, "ok");
+		var actionSlot = el("div", { id: "drawer-action-slot" });
+		corpo.appendChild(actionSlot);
+
+		// Abas internas estilo Portal Nacional NF-e
+		var tabsDef = [
+			["resumo", "Resumo e Impostos"],
+			["partes", "Emitente e Destinatário"],
+			["itens", "Produtos e Tributos (" + a.itens.length + ")"],
+			["transporte", "Transporte e Cobrança"],
+			["eventos", "Informações e Eventos"]
+		];
+		var tabBar = el("div", { class: "nfe-tabs", role: "tablist", "aria-label": "Seções da nota" });
+		var panels = {};
+
+		function ativarAba(chave) {
+			Array.prototype.slice.call(tabBar.children).forEach(function (b) {
+				var on = b.getAttribute("data-nfe-tab") === chave;
+				b.setAttribute("aria-selected", on ? "true" : "false");
+			});
+			Object.keys(panels).forEach(function (k) { panels[k].hidden = k !== chave; });
+		}
+
+		tabsDef.forEach(function (t, i) {
+			var btn = el("button", { type: "button", class: "nfe-tab", role: "tab", "data-nfe-tab": t[0], "aria-selected": i === 0 ? "true" : "false", text: t[1] });
+			btn.addEventListener("click", function () { ativarAba(t[0]); });
+			tabBar.appendChild(btn);
+			var p = el("div", { class: "nfe-panel" });
+			p.hidden = i !== 0;
+			panels[t[0]] = p;
+		});
+		corpo.appendChild(tabBar);
+		Object.keys(panels).forEach(function (k) { corpo.appendChild(panels[k]); });
+
+		// --- Aba 1: Resumo e Impostos ---
+		var pRes = panels.resumo;
+		var t = a.totais;
+		pRes.appendChild(el("div", { class: "nfe-kpis" }, [
+			kpiNfe("Valor total da NF (vNF)", dinheiro(t.vNF), t.vNFTot !== null ? "vNFTot (RTC): " + dinheiro(t.vNFTot) : null, true),
+			kpiNfe("Produtos (vProd)", dinheiro(t.vProd), t.vDesc > 0 ? "Desconto: " + dinheiro(t.vDesc) : null),
+			kpiNfe("Frete / Seg. / Outras", dinheiro(t.vFrete + t.vSeg + t.vOutro), t.vFrete > 0 ? "Frete: " + dinheiro(t.vFrete) : null),
+			kpiNfe("Tributos destacados", dinheiro(t.totalTributosDestacados), "Carga s/ vNF: " + pct(t.cargaTributariaPct)),
+			kpiNfe("Tributos aprox. (Lei 12.741)", dinheiro(t.vTotTrib), "vTotTrib informado")
+		]));
+
+		pRes.appendChild(el("div", { class: "nfe-sec" }, [
+			el("h3", { text: "Dados gerais da operação" }),
+			dados([
+				["Natureza da operação", a.geral.naturezaOperacao],
+				["Modelo / Série / Número", (a.geral.modelo || "55") + " · série " + a.geral.serie + " · nº " + a.geral.numero],
+				["Emissão", a.geral.emitidaEm ? date(a.geral.emitidaEm) : null],
+				["Saída / Entrada", a.geral.saidaEm ? date(a.geral.saidaEm) : null],
+				["Destino da operação", a.geral.destinoOperacaoLabel],
+				["Finalidade", a.geral.finalidadeLabel],
+				["Presença do comprador", a.geral.presencaLabel],
+				["Protocolo", a.geral.protocolo ? a.geral.protocolo + (a.geral.autorizadaEm ? " (" + date(a.geral.autorizadaEm) + ")" : "") : null, "mono"],
+				["DigestValue", a.geral.digestValue, "mono"]
+			].concat(opts.dadosExtrasResumo || []))
+		]));
+
+		// Matriz Tributária Analítica
+		var tributosLinhas = [
+			["ICMS Próprio", t.vBC, t.vICMS, true],
+			["ICMS-ST", t.vBCST, t.vST, true],
+			["FCP / FCP-ST", 0, t.vFCP + t.vFCPST, (t.vFCP + t.vFCPST) > 0],
+			["ICMS Desonerado", 0, t.vICMSDeson, t.vICMSDeson > 0],
+			["IPI", 0, t.vIPI, true],
+			["PIS", 0, t.vPIS, true],
+			["COFINS", 0, t.vCOFINS, true],
+			["Imposto de Importação (II)", 0, t.vII, t.vII > 0],
+			["IBS (UF + Município)", t.vBCIBSCBS, t.vIBS, t.vIBS > 0 || t.vBCIBSCBS > 0],
+			["CBS", t.vBCIBSCBS, t.vCBS, t.vCBS > 0 || t.vBCIBSCBS > 0],
+			["Imposto Seletivo (IS)", 0, t.vIS, t.vIS > 0]
+		].filter(function (row) { return row[3] || row[2] > 0 || row[1] > 0; });
+
+		var tbTrib = el("tbody", {}, tributosLinhas.map(function (row) {
+			var pNf = t.vNF > 0 ? (row[2] / t.vNF) * 100 : 0;
+			return el("tr", {}, [
+				el("td", { text: row[0] }),
+				el("td", { class: "num", text: row[1] > 0 ? dinheiro(row[1]) : "—" }),
+				el("td", { class: "num", text: dinheiro(row[2]) }),
+				el("td", { class: "num", text: pct(pNf) })
+			]);
+		}));
+		pRes.appendChild(el("div", { class: "nfe-sec flush" }, [
+			el("h3", { text: "Matriz tributária da nota" }),
+			el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [
+						el("th", { text: "Tributo" }),
+						el("th", { class: "num", text: "Base de cálculo" }),
+						el("th", { class: "num", text: "Valor destacado" }),
+						el("th", { class: "num", text: "% s/ vNF" })
+					])]),
+					tbTrib
+				])
+			])
+		]));
+
+		// Quadro Analítico pelo Regime Tributário
+		var ar = a.analiseRegime;
+		var regimeChildren = [
+			el("div", { class: "nfe-regime-head" }, [
+				el("strong", { text: ar.titulo }),
+				ar.regimeConfigurado ? selo(ar.regimeConfigurado, "info") : (ehContador() ? selo("Regime não configurado", "neutral") : el("a", { href: "#configuracao", class: "small", text: "Configurar regime" }))
+			]),
+			el("p", { text: ar.resumo })
+		];
+		if (ar.creditosEstimados) {
+			var cr = ar.creditosEstimados;
+			regimeChildren.push(el("div", { class: "nfe-regime-credits" }, [
+				el("span", { class: "nfe-credit-pill" }, [document.createTextNode("Crédito ICMS nominal: "), el("strong", { text: dinheiro(cr.icms) })]),
+				el("span", { class: "nfe-credit-pill" }, [document.createTextNode("Crédito PIS/COFINS: "), el("strong", { text: dinheiro(cr.pisCofins) })]),
+				(cr.ibsCbs > 0 ? el("span", { class: "nfe-credit-pill" }, [document.createTextNode("Crédito IBS/CBS: "), el("strong", { text: dinheiro(cr.ibsCbs) })]) : null)
+			]));
+			regimeChildren.push(el("p", { class: "muted small", text: cr.observacao }));
+		}
+		if (ar.alertas && ar.alertas.length > 0) {
+			regimeChildren.push(el("ul", { class: "nfe-alerts" }, ar.alertas.map(function (al) { return el("li", { text: al }); })));
+		}
+		pRes.appendChild(el("div", { class: "nfe-regime-box" }, regimeChildren));
+
+		// Resumos por CFOP e por CST/CSOSN
+		if (a.resumoCfop.length > 0 || a.resumoCst.length > 0) {
+			var splitResumo = el("div", { class: "nfe-split" });
+			if (a.resumoCfop.length > 0) {
+				splitResumo.appendChild(el("div", { class: "nfe-sec flush" }, [
+					el("h3", { text: "Resumo por CFOP" }),
+					el("div", { class: "table-wrap" }, [
+						el("table", { class: "data" }, [
+							el("thead", {}, [el("tr", {}, [
+								el("th", { text: "CFOP" }), el("th", { class: "num", text: "Itens" }),
+								el("th", { class: "num", text: "Produtos" }), el("th", { class: "num", text: "ICMS" }),
+								el("th", { class: "num", text: "ICMS-ST" }), el("th", { class: "num", text: "IPI" })
+							])]),
+							el("tbody", {}, a.resumoCfop.map(function (r) {
+								return el("tr", {}, [
+									el("td", { class: "mono", text: r.cfop }),
+									el("td", { class: "num", text: String(r.itens) }),
+									el("td", { class: "num", text: dinheiro(r.vProd) }),
+									el("td", { class: "num", text: dinheiro(r.vICMS) }),
+									el("td", { class: "num", text: dinheiro(r.vST) }),
+									el("td", { class: "num", text: dinheiro(r.vIPI) })
+								]);
+							}))
+						])
+					])
+				]));
+			}
+			if (a.resumoCst.length > 0) {
+				splitResumo.appendChild(el("div", { class: "nfe-sec flush" }, [
+					el("h3", { text: "Resumo por CST / CSOSN" }),
+					el("div", { class: "table-wrap" }, [
+						el("table", { class: "data" }, [
+							el("thead", {}, [el("tr", {}, [
+								el("th", { text: "CST / CSOSN" }), el("th", { class: "num", text: "Itens" }),
+								el("th", { class: "num", text: "Base ICMS" }), el("th", { class: "num", text: "ICMS" }),
+								el("th", { class: "num", text: "ICMS-ST" })
+							])]),
+							el("tbody", {}, a.resumoCst.map(function (r) {
+								return el("tr", {}, [
+									el("td", { class: "mono", text: r.cst }),
+									el("td", { class: "num", text: String(r.itens) }),
+									el("td", { class: "num", text: dinheiro(r.vBC) }),
+									el("td", { class: "num", text: dinheiro(r.vICMS) }),
+									el("td", { class: "num", text: dinheiro(r.vST) })
+								]);
+							}))
+						])
+					])
+				]));
+			}
+			pRes.appendChild(splitResumo);
+		}
+
+		// --- Aba 2: Emitente e Destinatário ---
+		var pPartes = panels.partes;
+		var partiesGrid = el("div", { class: "nfe-parties" }, [
+			cardParty("Emitente", a.emitente, [
+				["CRT", a.emitente.crtLabel],
+				["Inscrição municipal", a.emitente.im, "mono"],
+				["CNAE", a.emitente.cnae, "mono"],
+				["IE Substituto", a.emitente.iest, "mono"]
+			]),
+			a.destinatario
+				? cardParty("Destinatário", a.destinatario, [
+						["Indicador IE", a.destinatario.indIeDestLabel],
+						["E-mail", a.destinatario.email]
+				  ])
+				: el("div", { class: "nfe-party" }, [
+						el("h3", { text: "Destinatário / Consumidor" }),
+						el("p", { class: "muted", text: "Documento emitido sem identificação do destinatário (comum em NFC-e ao consumidor final)." })
+				  ])
+		]);
+		pPartes.appendChild(partiesGrid);
+
+		// --- Aba 3: Produtos e Tributos ---
+		var pItens = panels.itens;
+		var toggleTodosBtn = el("button", { type: "button", class: "secondary small-button", text: "Expandir todos os tributos" });
+		var todosExpandidos = false;
+		var detalhesRows = [];
+		var itensTbody = el("tbody");
+		a.itens.forEach(function (it) {
+			var icms = it.impostos.icms;
+			var btnExp = el("button", { type: "button", class: "secondary small-button", text: "Detalhes" });
+			var trMain = el("tr", { class: "nfe-item-row" }, [
+				el("td", { class: "mono", text: String(it.nItem) }),
+				celula(it.descricao || it.codigo, (it.codigo ? "Cód. " + it.codigo : "") + (it.ncm ? " · NCM " + it.ncm : "") + (it.cest ? " · CEST " + it.cest : "")),
+				el("td", { class: "mono", text: it.cfop || "—" }),
+				el("td", { class: "mono", text: (icms.orig !== null ? icms.orig : "") + (icms.cst || "—") }),
+				celula(numFmt(it.quantidade, 4) + " " + it.unidade, "Unit. " + dinheiro(it.valorUnitario), "num"),
+				celula(dinheiro(it.valorBruto), it.desconto > 0 ? "Desc. " + dinheiro(it.desconto) : null, "num"),
+				el("td", { class: "num", text: dinheiro(it.impostos.totalTributosItem) }),
+				el("td", {}, [btnExp])
+			]);
+
+			var cardsTrib = [
+				cardTributoItem("ICMS" + (icms.tipo ? " (" + icms.tipo + ")" : ""), (icms.orig !== null ? icms.orig + "/" : "") + (icms.cst || "—"), icms.vBC, icms.pICMS, icms.vICMS, icms.vCredICMSSN > 0 ? "Créd. SN: " + dinheiro(icms.vCredICMSSN) : null),
+				(icms.vICMSST > 0 || icms.vBCST > 0 || icms.vFCPST > 0 || icms.vFCP > 0)
+					? cardTributoItem("ICMS-ST / FCP", icms.cst, icms.vBCST, icms.pICMSST, icms.vICMSST, (icms.vFCP + icms.vFCPST) > 0 ? "FCP: " + dinheiro(icms.vFCP + icms.vFCPST) : null)
+					: null,
+				cardTributoItem("IPI", it.impostos.ipi.cst, it.impostos.ipi.vBC, it.impostos.ipi.aliquota, it.impostos.ipi.valor),
+				cardTributoItem("PIS", it.impostos.pis.cst, it.impostos.pis.vBC, it.impostos.pis.aliquota, it.impostos.pis.valor),
+				cardTributoItem("COFINS", it.impostos.cofins.cst, it.impostos.cofins.vBC, it.impostos.cofins.aliquota, it.impostos.cofins.valor),
+				it.impostos.ibscbs
+					? cardTributoItem("IBS / CBS", it.impostos.ibscbs.cst, it.impostos.ibscbs.vBC, it.impostos.ibscbs.pIBSUF + it.impostos.ibscbs.pIBSMun + it.impostos.ibscbs.pCBS, it.impostos.ibscbs.vIBS + it.impostos.ibscbs.vCBS, "IBS " + dinheiro(it.impostos.ibscbs.vIBS) + " · CBS " + dinheiro(it.impostos.ibscbs.vCBS))
+					: null,
+				it.impostos.is
+					? cardTributoItem("Imposto Seletivo (IS)", it.impostos.is.cst, it.impostos.is.vBC, it.impostos.is.pIS, it.impostos.is.vIS)
+					: null
+			].filter(Boolean);
+
+			var trDet = el("tr", { class: "nfe-item-detail" }, [
+				el("td", { colspan: "8" }, [
+					el("div", { class: "nfe-tax-grid" }, cardsTrib),
+					it.infAdProd ? el("p", { class: "muted small", text: "Info adicional do item: " + it.infAdProd }) : null
+				])
+			]);
+			trDet.hidden = true;
+			detalhesRows.push({ trDet: trDet, btn: btnExp });
+
+			function alternarItem(ev) {
+				if (ev) ev.stopPropagation();
+				trDet.hidden = !trDet.hidden;
+				btnExp.textContent = trDet.hidden ? "Detalhes" : "Ocultar";
+			}
+			trMain.addEventListener("click", function () { alternarItem(); });
+			btnExp.addEventListener("click", alternarItem);
+			itensTbody.appendChild(trMain);
+			itensTbody.appendChild(trDet);
+		});
+		toggleTodosBtn.addEventListener("click", function () {
+			todosExpandidos = !todosExpandidos;
+			detalhesRows.forEach(function (x) {
+				x.trDet.hidden = !todosExpandidos;
+				x.btn.textContent = todosExpandidos ? "Ocultar" : "Detalhes";
+			});
+			toggleTodosBtn.textContent = todosExpandidos ? "Recolher todos os tributos" : "Expandir todos os tributos";
+		});
+		pItens.appendChild(el("div", { class: "nfe-sec flush" }, [
+			el("div", { class: "nfe-sec-head" }, [
+				el("h3", { text: "Discriminação analítica dos produtos e serviços" }),
+				a.itens.length > 0 ? toggleTodosBtn : null
+			]),
+			a.itens.length === 0
+				? el("p", { class: "muted", text: "Nenhum item detalhado encontrado neste XML." })
+				: el("div", { class: "table-wrap" }, [
+						el("table", { class: "data nfe-items-table" }, [
+							el("thead", {}, [el("tr", {}, [
+								el("th", { text: "#" }),
+								el("th", { text: "Produto / NCM / CEST" }),
+								el("th", { text: "CFOP" }),
+								el("th", { text: "CST" }),
+								el("th", { class: "num", text: "Qtd / Unit." }),
+								el("th", { class: "num", text: "Vl. Produto" }),
+								el("th", { class: "num", text: "Tributos" }),
+								el("th", { text: "" })
+							])]),
+							itensTbody
+						])
+				  ])
+		]));
+
+		// --- Aba 4: Transporte e Cobrança ---
+		var pTransp = panels.transporte;
+		var transpFilhos = [
+			el("h3", { text: "Transporte" }),
+			dados([
+				["Modalidade do frete", a.transporte.modFreteLabel],
+				["Transportadora", a.transporte.transportadora ? [a.transporte.transportadora.nome, documento(a.transporte.transportadora.documento)].filter(Boolean).join(" · ") : null],
+				["IE / Endereço transp.", a.transporte.transportadora ? [a.transporte.transportadora.ie, a.transporte.transportadora.endereco, a.transporte.transportadora.municipio, a.transporte.transportadora.uf].filter(Boolean).join(" · ") : null],
+				["Veículo", a.transporte.veiculo ? [a.transporte.veiculo.placa, a.transporte.veiculo.uf, a.transporte.veiculo.rntc ? "RNTC " + a.transporte.veiculo.rntc : null].filter(Boolean).join(" · ") : null]
+			])
+		];
+		if (a.transporte.volumes.length > 0) {
+			transpFilhos.push(el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [
+						el("th", { class: "num", text: "Volumes" }), el("th", { text: "Espécie" }), el("th", { text: "Marca / Numeração" }),
+						el("th", { class: "num", text: "Peso líquido" }), el("th", { class: "num", text: "Peso bruto" })
+					])]),
+					el("tbody", {}, a.transporte.volumes.map(function (v) {
+						return el("tr", {}, [
+							el("td", { class: "num", text: v.quantidade !== null ? String(v.quantidade) : "—" }),
+							el("td", { text: v.especie || "—" }),
+							el("td", { text: [v.marca, v.numeracao].filter(Boolean).join(" / ") || "—" }),
+							el("td", { class: "num", text: v.pesoLiquido !== null ? numFmt(v.pesoLiquido, 3) + " kg" : "—" }),
+							el("td", { class: "num", text: v.pesoBruto !== null ? numFmt(v.pesoBruto, 3) + " kg" : "—" })
+						]);
+					}))
+				])
+			]));
+		}
+		pTransp.appendChild(el("div", { class: "nfe-sec" }, transpFilhos));
+
+		var cobrFilhos = [el("h3", { text: "Cobrança e Pagamentos" })];
+		if (a.cobranca.fatura) {
+			cobrFilhos.push(dados([
+				["Fatura", a.cobranca.fatura.numero],
+				["Valor original", dinheiro(a.cobranca.fatura.valorOriginal)],
+				["Desconto", a.cobranca.fatura.desconto > 0 ? dinheiro(a.cobranca.fatura.desconto) : null],
+				["Valor líquido", dinheiro(a.cobranca.fatura.valorLiquido)]
+			]));
+		}
+		if (a.cobranca.duplicatas.length > 0) {
+			cobrFilhos.push(el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [
+						el("th", { text: "Duplicata / Parcela" }), el("th", { text: "Vencimento" }), el("th", { class: "num", text: "Valor" })
+					])]),
+					el("tbody", {}, a.cobranca.duplicatas.map(function (dp) {
+						return el("tr", {}, [
+							el("td", { class: "mono", text: dp.numero || "—" }),
+							el("td", { text: dp.vencimento ? dia(dp.vencimento + "T12:00:00") : "—" }),
+							el("td", { class: "num", text: dinheiro(dp.valor) })
+						]);
+					}))
+				])
+			]));
+		}
+		if (a.cobranca.pagamentos.length > 0) {
+			cobrFilhos.push(el("div", { class: "table-wrap" }, [
+				el("table", { class: "data" }, [
+					el("thead", {}, [el("tr", {}, [
+						el("th", { text: "Meio de pagamento" }), el("th", { text: "Data" }),
+						el("th", { text: "Autorização" }), el("th", { class: "num", text: "Valor" })
+					])]),
+					el("tbody", {}, a.cobranca.pagamentos.map(function (pg) {
+						return el("tr", {}, [
+							el("td", { text: pg.tPagLabel }),
+							el("td", { text: pg.dataPagamento ? dia(pg.dataPagamento + "T12:00:00") : "—" }),
+							el("td", { class: "mono", text: pg.autorizacao || "—" }),
+							el("td", { class: "num", text: dinheiro(pg.valor) })
+						]);
+					}))
+				])
+			]));
+			if (a.cobranca.vTroco > 0) cobrFilhos.push(el("p", { class: "muted small", text: "Troco informado (vTroco): " + dinheiro(a.cobranca.vTroco) }));
+		}
+		if (!a.cobranca.fatura && a.cobranca.duplicatas.length === 0 && a.cobranca.pagamentos.length === 0) {
+			cobrFilhos.push(el("p", { class: "muted", text: "Sem dados de cobrança ou pagamento informados neste XML." }));
+		}
+		pTransp.appendChild(el("div", { class: "nfe-sec" }, cobrFilhos));
+
+		// --- Aba 5: Informações e Eventos ---
+		var pEv = panels.eventos;
+		if (a.informacoesAdicionais.infCpl || a.informacoesAdicionais.infAdFisco) {
+			var infoNodes = [el("h3", { text: "Informações complementares e do Fisco" })];
+			if (a.informacoesAdicionais.infCpl) infoNodes.push(el("pre", { class: "nfe-pre", text: a.informacoesAdicionais.infCpl }));
+			if (a.informacoesAdicionais.infAdFisco) {
+				infoNodes.push(el("h3", { text: "Informações adicionais de interesse do Fisco" }));
+				infoNodes.push(el("pre", { class: "nfe-pre", text: a.informacoesAdicionais.infAdFisco }));
+			}
+			pEv.appendChild(el("div", { class: "nfe-sec" }, infoNodes));
+		}
+		if (opts.montarAbaEventos) opts.montarAbaEventos(pEv);
+
+		return actionSlot;
+	}
+
 	async function abrirEmitida(resumo, tr, feito) {
-		var corpo = abrirDetalhe((MODELOS[resumo.modelo] || "Nota") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), tituloDaEmitida(resumo) + " · série " + resumo.serie, tr);
+		var corpo = abrirDetalhe((MODELOS[resumo.modelo] || "Nota") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), tituloDaEmitida(resumo) + " · série " + resumo.serie, tr, resumo.modelo !== "nfse");
 		var d;
 		try {
 			d = await api("GET", "/admin/painel/emitidas/" + encodeURIComponent(resumo.id));
@@ -435,6 +897,106 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		var n = d.nota;
 		var s = SITUACOES[n.situacao] || [n.situacao, "neutral"];
+		var cancelada = n.situacao === "cancelada";
+
+		if (d.analitico) {
+			var acoesTop = [];
+			d.arquivos.forEach(function (a) {
+				if (a.tipo === "nfe" || a.tipo === "nfce") {
+					var btnXml = el("button", { type: "button", class: "secondary small-button", text: "Baixar XML" });
+					btnXml.addEventListener("click", function () {
+						busy(btnXml, function () { return baixarDe("/admin/notas/arquivo?key=" + encodeURIComponent(a.key), a.nome); })
+							.catch(function (err) { message("drawer-message", err.message, "error"); });
+					});
+					var btnPdf = el("button", { type: "button", class: "secondary small-button", text: a.tipo === "nfce" ? "DANFE NFC-e (PDF)" : "DANFE (PDF)" });
+					btnPdf.addEventListener("click", function () {
+						busy(btnPdf, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
+							.catch(function (err) { message("drawer-message", err.message, "error"); });
+					});
+					acoesTop.push(btnXml, btnPdf);
+				}
+			});
+			var slotRef = null;
+			if (!ehContador() && n.modelo === "nfe" && n.situacao === "autorizada" && n.chaveAcesso && (n.cartasCorrecao || 0) < 20) {
+				var btnCce = el("button", { type: "button", class: "secondary small-button", text: "Registrar CC-e" });
+				btnCce.addEventListener("click", function () {
+					if (!slotRef) return;
+					clear(slotRef);
+					formCartaCorrecao(n, slotRef, async function (texto) {
+						await renderEmitidas();
+						await abrirEmitida(resumo, null, texto);
+					});
+				});
+				acoesTop.push(btnCce);
+			}
+			if (!ehContador() && n.situacao === "autorizada" && n.chaveAcesso) {
+				var btnCanc = el("button", { type: "button", class: "danger small-button", text: "Cancelar nota" });
+				btnCanc.addEventListener("click", function () {
+					if (!slotRef) return;
+					clear(slotRef);
+					formCancelar(n, slotRef, async function (texto) {
+						await renderEmitidas();
+						await abrirEmitida(resumo, null, texto);
+					});
+				});
+				acoesTop.push(btnCanc);
+			}
+
+			slotRef = renderAnaliticoNfe(corpo, d.analitico, {
+				situacaoSelo: s,
+				acoesTop: acoesTop,
+				feito: feito,
+				dadosExtrasResumo: [
+					["Referência API", n.referencia, "mono"],
+					["Cartas de correção", n.cartasCorrecao > 0 ? n.cartasCorrecao : null]
+				],
+				montarAbaEventos: function (pEv) {
+					if (n.contingencia) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Contingência NFC-e" }),
+							dados([
+								["Desde", n.contingencia.desde ? date(n.contingencia.desde) : null],
+								["Motivo", n.contingencia.motivo],
+								["Tentativas", n.contingencia.tentativasDeTransmissao],
+								["Falha na conferência", n.contingencia.falhaNaConferencia]
+							])
+						]));
+					}
+					if (n.mensagens && n.mensagens.length > 0) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: n.situacao === "autorizada" || n.situacao === "cancelada" ? "Avisos do governo" : "Motivo" }),
+							el("ul", { class: "timeline" }, n.mensagens.map(function (m) {
+								return el("li", {}, [el("strong", { text: m.codigo }), document.createTextNode(" " + m.descricao)]);
+							}))
+						]));
+					}
+					if (d.arquivos.length > 0) {
+						var actsArq = el("div", { class: "row" });
+						d.arquivos.forEach(function (a) {
+							var bXml = el("button", { type: "button", class: "secondary small-button", text: ARQUIVOS[a.tipo] || a.nome });
+							bXml.addEventListener("click", function () {
+								busy(bXml, function () { return baixarDe("/admin/notas/arquivo?key=" + encodeURIComponent(a.key), a.nome); })
+									.catch(function (err) { message("drawer-message", err.message, "error"); });
+							});
+							actsArq.appendChild(bXml);
+							if (a.tipo === "nfe" || a.tipo === "nfce" || a.tipo === "carta_correcao") {
+								var rotPdf = a.tipo === "carta_correcao" ? "DACCE (PDF)" : (a.tipo === "nfce" ? "DANFE NFC-e (PDF)" : "DANFE (PDF)");
+								var bPdf = el("button", { type: "button", class: "secondary small-button", text: rotPdf });
+								bPdf.addEventListener("click", function () {
+									busy(bPdf, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
+										.catch(function (err) { message("drawer-message", err.message, "error"); });
+								});
+								actsArq.appendChild(bPdf);
+							}
+						});
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [el("h3", { text: "Todos os arquivos arquivados" }), actsArq]));
+					}
+				}
+			});
+			return;
+		}
+
+		$("drawer").classList.remove("wide");
 		clear(corpo);
 		corpo.appendChild(el("p", {}, [selo(s[0], s[1])]));
 		corpo.appendChild(dados([
@@ -463,7 +1025,6 @@ export const SETUP_JS = String.raw`(function () {
 				return el("li", {}, [el("strong", { text: m.codigo }), document.createTextNode(" " + m.descricao)]);
 			})));
 		}
-		var cancelada = n.situacao === "cancelada";
 		if (d.arquivos.length > 0) {
 			corpo.appendChild(el("h3", { text: "Arquivos" }));
 			var acts = el("div", { class: "row" });
@@ -590,6 +1151,7 @@ export const SETUP_JS = String.raw`(function () {
 
 	async function renderRecebidas() {
 		erro("rc-erro", "");
+		if ($("rc-import-card")) $("rc-import-card").hidden = ehContador();
 		try {
 			await renderDistribuicao();
 			var p = periodo("rc");
@@ -652,7 +1214,7 @@ export const SETUP_JS = String.raw`(function () {
 	}
 
 	async function abrirRecebida(resumo, tr, feito) {
-		var corpo = abrirDetalhe("NF-e recebida · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), "NF-e nº " + resumo.numero + " · série " + resumo.serie, tr);
+		var corpo = abrirDetalhe("NF-e recebida · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), "NF-e nº " + resumo.numero + " · série " + resumo.serie, tr, resumo.xmlDisponivel);
 		var d;
 		try {
 			d = await api("GET", "/admin/painel/recebidas/" + encodeURIComponent(resumo.id));
@@ -663,6 +1225,76 @@ export const SETUP_JS = String.raw`(function () {
 		}
 		var n = d.nota;
 		var s = situacaoDaRecebida(n);
+
+		if (d.analitico) {
+			var btnXml = el("button", { type: "button", class: "secondary small-button", text: "XML da NF-e" });
+			btnXml.addEventListener("click", function () {
+				busy(btnXml, function () { return baixarDe("/admin/recebidas/arquivo?id=" + encodeURIComponent(n.id), n.chaveAcesso + "-nfe.xml"); })
+					.catch(function (err) { message("drawer-message", err.message, "error"); });
+			});
+			var btnPdf = el("button", { type: "button", class: "secondary small-button", text: "DANFE (PDF)" });
+			btnPdf.addEventListener("click", function () {
+				busy(btnPdf, function () { return baixarDe("/admin/recebidas/arquivo?id=" + encodeURIComponent(n.id) + "&tipo=danfe", n.chaveAcesso + "-danfe.pdf"); })
+					.catch(function (err) { message("drawer-message", err.message, "error"); });
+			});
+			var acoesTop = [btnXml, btnPdf];
+			var slotRef = null;
+			if (!ehContador() && n.papel === "destinatario") {
+				var btnManif = el("button", { type: "button", class: "primary small-button", text: "Manifestar" });
+				btnManif.addEventListener("click", function () {
+					if (!slotRef) return;
+					clear(slotRef);
+					formManifestar(n, slotRef, async function (texto) {
+						await renderRecebidas();
+						await abrirRecebida(resumo, null, texto);
+					});
+				});
+				acoesTop.push(btnManif);
+			}
+			slotRef = renderAnaliticoNfe(corpo, d.analitico, {
+				situacaoSelo: s,
+				acoesTop: acoesTop,
+				feito: feito,
+				avisoTopo: n.cienciaAutomaticaRecusada ? el("p", { class: "notice warning", text: "Ciência automática recusada: " + n.cienciaAutomaticaRecusada.descricao }) : null,
+				dadosExtrasResumo: [
+					["Papel da empresa", n.papel === "terceiro" ? "Transportadora ou autorizada a baixar o XML" : "Destinatária"],
+					["Chegou ao cofre", date(n.recebidaEm)]
+				],
+				montarAbaEventos: function (pEv) {
+					if (n.manifestacoes.length > 0) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Manifestações do destinatário" }),
+							el("ul", { class: "timeline" }, n.manifestacoes.map(function (m) {
+								return el("li", {}, [
+									el("strong", { text: MANIFESTACOES[m.tipo] || m.tipo }),
+									el("span", { class: "sub", text: date(m.registradaEm) + (m.protocolo ? " · protocolo " + m.protocolo : " · já estava registrada fora do cofre") + (m.justificativa ? " · " + m.justificativa : "") })
+								]);
+							}))
+						]));
+					}
+					if (d.eventos.length > 0) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Eventos registrados na NF-e" }),
+							el("ul", { class: "timeline" }, d.eventos.map(function (e) {
+								return el("li", {}, [
+									el("strong", { text: e.descricao || ("Evento " + e.codigo) }),
+									el("span", { class: "sub", text: (e.registradoEm ? date(e.registradoEm) : "") + (e.protocolo ? " · protocolo " + e.protocolo : "") })
+								]);
+							}))
+						]));
+					}
+					if (n.manifestacoes.length === 0 && d.eventos.length === 0) {
+						pEv.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: "Manifestações e Eventos" }),
+							el("p", { class: "muted", text: "Nenhuma manifestação ou evento registrado para esta nota até o momento." })
+						]));
+					}
+				}
+			});
+			return;
+		}
+
+		$("drawer").classList.remove("wide");
 		clear(corpo);
 		corpo.appendChild(el("p", {}, [selo(s[0], s[1])]));
 		corpo.appendChild(dados([
@@ -696,7 +1328,7 @@ export const SETUP_JS = String.raw`(function () {
 			acts.appendChild(pdf);
 		}
 		corpo.appendChild(acts);
-		if (!n.xmlDisponivel && n.papel === "destinatario") corpo.appendChild(el("p", { class: "hint", text: "O XML completo é liberado depois da ciência, da confirmação ou da operação não realizada." }));
+		if (!n.xmlDisponivel && n.papel === "destinatario") corpo.appendChild(el("p", { class: "hint", text: "O XML completo (com visão analítica de itens e impostos) é liberado depois da manifestação ou pela importação manual do XML." }));
 
 		if (n.manifestacoes.length > 0) {
 			corpo.appendChild(el("h3", { text: "Manifestações" }));
@@ -1031,10 +1663,42 @@ export const SETUP_JS = String.raw`(function () {
 		});
 	});
 
+	function atualizarCamposRegime() {
+		var tipo = $("regime-tipo").value;
+		var simples = tipo === "simples_nacional";
+		$("regime-anexo-wrap").hidden = !simples;
+		$("regime-aliquota-wrap").hidden = !simples;
+		var dicas = {
+			mei: "MEI (CRT 4): dispensado de apuração normal de ICMS/PIS/COFINS; nas entradas o painel destaca alertas de DIFAL e ICMS-ST.",
+			simples_nacional: "Simples Nacional (CRT 1): recolhimento unificado via PGDAS; sem crédito direto de ICMS/PIS/COFINS nas entradas.",
+			lucro_presumido: "Lucro Presumido (CRT 3): PIS/COFINS cumulativos (sem crédito nas entradas) e apuração normal de ICMS/IPI.",
+			lucro_real: "Lucro Real (CRT 3): regime não cumulativo de PIS/COFINS e crédito normal de ICMS/IPI/IBS/CBS nas aquisições elegíveis."
+		};
+		$("regime-hint").textContent = dicas[tipo] || "Selecione o regime tributário da empresa para ativar o painel analítico de créditos e alertas.";
+	}
+
+	function renderRegime() {
+		var reg = state && state.regimeTributario;
+		$("regime-tipo").value = reg ? reg.regime : "";
+		$("regime-anexo").value = (reg && reg.anexoSimples) || "";
+		$("regime-aliquota").value = reg && reg.aliquotaEfetiva !== null && reg.aliquotaEfetiva !== undefined ? String(reg.aliquotaEfetiva) : "";
+		var badge = $("regime-crt-badge");
+		if (reg) {
+			var nomes = { mei: "MEI", simples_nacional: "Simples Nacional", lucro_presumido: "Lucro Presumido", lucro_real: "Lucro Real" };
+			badge.textContent = (nomes[reg.regime] || reg.regime) + " · CRT " + reg.crt;
+			badge.setAttribute("data-tone", "success");
+		} else {
+			badge.textContent = "Não configurado";
+			badge.setAttribute("data-tone", "neutral");
+		}
+		atualizarCamposRegime();
+	}
+
 	async function renderConfiguracao() {
 		selecionarAbaConfig(cfgAbaAtiva);
 		renderCertificate();
 		renderEnvironment();
+		renderRegime();
 		await renderSeries();
 		await renderLogo();
 		await renderDistribuicao();
@@ -1426,6 +2090,47 @@ export const SETUP_JS = String.raw`(function () {
 		renderRecebidas();
 	});
 
+	$("rc-import-form").addEventListener("submit", async function (ev) {
+		ev.preventDefault();
+		var arquivos = $("rc-import-files").files;
+		if (!arquivos || arquivos.length === 0) return message("rc-import-message", "Selecione ao menos um arquivo .xml.", "error");
+		var fd = new FormData();
+		for (var i = 0; i < arquivos.length; i++) fd.append("xml", arquivos[i]);
+		var lista = $("rc-import-results");
+		lista.hidden = true;
+		clear(lista);
+		message("rc-import-message", "Validando e importando XMLs…");
+		try {
+			var r = await busy(ev.submitter, function () { return api("POST", "/admin/recebidas/importar", fd); });
+			$("rc-import-files").value = "";
+			var partes = [plural(r.importadas, "importada", "importadas")];
+			if (r.atualizadas > 0) partes.push(plural(r.atualizadas, "atualizada", "atualizadas"));
+			if (r.jaExistiam > 0) partes.push(r.jaExistiam + " já cadastrada(s)");
+			if (r.erros > 0) partes.push(plural(r.erros, "recusada", "recusadas"));
+			message("rc-import-message", partes.join(" · ") + ".", r.erros > 0 && r.importadas === 0 && r.atualizadas === 0 ? "error" : (r.erros > 0 ? "warn" : "ok"));
+			var statusMap = {
+				importada: ["Importada", "success"],
+				atualizada: ["Atualizada", "info"],
+				ja_existia: ["Já existia", "neutral"],
+				erro: ["Recusada", "danger"]
+			};
+			r.itens.forEach(function (it) {
+				var st = statusMap[it.status] || [it.status, "neutral"];
+				lista.appendChild(el("li", {}, [
+					el("span", {}, [
+						el("strong", { text: it.arquivo }),
+						el("span", { class: "detail", text: (it.chaveAcesso ? "Chave " + it.chaveAcesso + " · " : "") + it.mensagem })
+					]),
+					selo(st[0], st[1])
+				]));
+			});
+			lista.hidden = r.itens.length === 0;
+			if (r.importadas > 0 || r.atualizadas > 0) await renderRecebidas();
+		} catch (err) {
+			message("rc-import-message", err.message, "error");
+		}
+	});
+
 	ligarDatas("rl");
 	$("rl-ambiente").addEventListener("change", renderRelatorio);
 	$("rl-periodo").addEventListener("change", function () { if ($("rl-periodo").value !== "datas") renderRelatorio(); });
@@ -1502,6 +2207,31 @@ export const SETUP_JS = String.raw`(function () {
 		if (next && !confirm("Liberar a produção? A partir de agora o cofre emite notas com valor fiscal.")) return;
 		await busy(ev.currentTarget, function () { return api("PUT", "/admin/settings", { allowProduction: next }); });
 		await refresh();
+	});
+
+	$("regime-tipo").addEventListener("change", atualizarCamposRegime);
+	$("regime-form").addEventListener("submit", async function (ev) {
+		ev.preventDefault();
+		var regime = $("regime-tipo").value;
+		if (!regime) return message("regime-message", "Selecione o tipo de tributação da empresa.", "error");
+		var pedido = { regime: regime };
+		if (regime === "simples_nacional") {
+			var anexo = $("regime-anexo").value;
+			var aliqStr = $("regime-aliquota").value.trim();
+			pedido.anexoSimples = anexo || null;
+			pedido.aliquotaEfetiva = aliqStr ? Number(aliqStr) : null;
+		} else {
+			pedido.anexoSimples = null;
+			pedido.aliquotaEfetiva = null;
+		}
+		try {
+			var res = await busy(ev.submitter, function () { return api("PUT", "/admin/regime", pedido); });
+			if (state) state.regimeTributario = res.regimeTributario;
+			renderRegime();
+			message("regime-message", "Regime tributário salvo.", "ok");
+		} catch (err) {
+			message("regime-message", err.message, "error");
+		}
 	});
 
 	$("serie-form").addEventListener("submit", async function (ev) {

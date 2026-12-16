@@ -180,12 +180,13 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 	});
 
 	app.get("/admin/status", async (c) => {
-		const [certificate, allowProduction] = await Promise.all([
+		const [certificate, allowProduction, regimeTributario] = await Promise.all([
 			store.getCertificateInfo(c.env.DB),
 			store.getAllowProduction(c.env.DB),
+			store.getRegimeTributario(c.env.DB),
 		]);
 		const perfil = c.get("actor") === "contador" ? "contador" : "admin";
-		return c.json({ version: VAULT_VERSION, certificate, allowProduction, perfil });
+		return c.json({ version: VAULT_VERSION, certificate, allowProduction, regimeTributario, perfil });
 	});
 
 	app.get("/admin/contador", async (c) => {
@@ -267,6 +268,28 @@ export function createApp(makeTransport: (env: AppEnv) => Transport, deps: AppDe
 			detail: { allowProduction: input.allowProduction },
 		});
 		return c.json({ allowProduction: input.allowProduction });
+	});
+
+	const RegimeInput = z.object({
+		regime: z.enum(["mei", "simples_nacional", "lucro_presumido", "lucro_real"]),
+		anexoSimples: z.enum(["I", "II", "III", "IV", "V"]).nullable().optional(),
+		aliquotaEfetiva: z.number().min(0).max(100).nullable().optional(),
+	});
+
+	app.put("/admin/regime", async (c) => {
+		const body = await c.req.json().catch(() => null);
+		const parsed = RegimeInput.safeParse(body);
+		if (!parsed.success) {
+			return fail(c, 400, "requisicao_invalida", parsed.error.issues[0]?.message ?? "Informe um regime tributário válido.");
+		}
+		const saved = await store.setRegimeTributario(c.env.DB, parsed.data);
+		await store.audit(c.env.DB, {
+			action: "regime.alterar",
+			actor: "admin",
+			outcome: "ok",
+			detail: { regime: saved.regime, crt: saved.crt, anexoSimples: saved.anexoSimples },
+		});
+		return c.json({ regimeTributario: saved });
 	});
 
 	app.post("/admin/selftest", async (c) => {

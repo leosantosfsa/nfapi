@@ -279,7 +279,7 @@ export const SETUP_HTML = `<!doctype html>
 				<div class="heading">
 					<div>
 						<h1>Notas recebidas</h1>
-						<p class="muted">Notas que outras empresas emitiram contra o CNPJ deste certificado, baixadas do Ambiente Nacional da NF-e.</p>
+						<p class="muted">Notas que outras empresas emitiram contra o CNPJ deste certificado, baixadas do Ambiente Nacional da NF-e ou importadas por XML.</p>
 					</div>
 				</div>
 				<section class="card">
@@ -290,6 +290,21 @@ export const SETUP_HTML = `<!doctype html>
 					<ul id="dfe-status" class="results"></ul>
 					<p id="dfe-vazio" class="muted small" hidden>A consulta ainda não foi configurada. Informe a UF do estabelecimento em Configuração.</p>
 					<p id="dfe-message" role="status"></p>
+				</section>
+				<section class="card" id="rc-import-card">
+					<div class="card-head">
+						<h2>Importar XML de NF-e</h2>
+						<span class="badge" data-tone="neutral">Somente NF-e do CNPJ titular</span>
+					</div>
+					<p class="muted small">Envie um ou vários arquivos XML autorizados (<code>nfeProc</code>, modelo 55). Por segurança, apenas notas cujo destinatário pertença ao CNPJ do certificado instalado são aceitas.</p>
+					<form id="rc-import-form">
+						<div class="row">
+							<input id="rc-import-files" type="file" accept=".xml,application/xml,text/xml" multiple required>
+							<button type="submit" id="rc-import-btn" class="primary">Importar XML</button>
+						</div>
+					</form>
+					<p id="rc-import-message" role="status"></p>
+					<ul id="rc-import-results" class="results" hidden></ul>
 				</section>
 				<div class="list-card">
 					<form id="rc-filtros" class="filters">
@@ -483,6 +498,46 @@ export const SETUP_HTML = `<!doctype html>
 							<p>Consulta o status dos serviços de <strong>homologação</strong> com o certificado instalado. Nenhuma nota é emitida.</p>
 							<button type="button" id="selftest" class="secondary">Testar conexão com o governo</button>
 							<ul id="selftest-results" class="results"></ul>
+						</section>
+
+						<section class="card wide" id="regime-card">
+							<div class="card-head">
+								<h2>Regime tributário da empresa</h2>
+								<span id="regime-crt-badge" class="badge" data-tone="neutral">Não configurado</span>
+							</div>
+							<p class="muted small">Define o enquadramento fiscal (CRT de referência) para conferência das emissões e contextualiza a análise contábil de impostos e créditos nas notas recebidas.</p>
+							<form id="regime-form">
+								<div class="grid">
+									<div class="field">
+										<label for="regime-tipo">Tipo de tributação</label>
+										<select id="regime-tipo" required>
+											<option value="">Selecione o regime…</option>
+											<option value="mei">MEI — Microempreendedor Individual (CRT 4)</option>
+											<option value="simples_nacional">Simples Nacional (CRT 1)</option>
+											<option value="lucro_presumido">Lucro Presumido (CRT 3)</option>
+											<option value="lucro_real">Lucro Real (CRT 3)</option>
+										</select>
+									</div>
+									<div class="field" id="regime-anexo-wrap" hidden>
+										<label for="regime-anexo">Anexo do Simples Nacional (opcional)</label>
+										<select id="regime-anexo">
+											<option value="">Não informado</option>
+											<option value="I">Anexo I — Comércio</option>
+											<option value="II">Anexo II — Indústria</option>
+											<option value="III">Anexo III — Serviços (locação, manutenção, etc.)</option>
+											<option value="IV">Anexo IV — Serviços (construção, vigilância, advocacia)</option>
+											<option value="V">Anexo V — Serviços intelectuais/técnicos</option>
+										</select>
+									</div>
+									<div class="field" id="regime-aliquota-wrap" hidden>
+										<label for="regime-aliquota">Alíquota efetiva atual % (opcional)</label>
+										<input id="regime-aliquota" type="number" step="0.01" min="0" max="100" placeholder="Ex.: 7.50">
+									</div>
+								</div>
+								<p id="regime-hint" class="hint"></p>
+								<button type="submit" class="primary">Salvar regime tributário</button>
+							</form>
+							<p id="regime-message" role="status"></p>
 						</section>
 					</div>
 				</div>

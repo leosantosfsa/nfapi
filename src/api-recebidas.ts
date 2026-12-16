@@ -22,6 +22,7 @@ import { z } from "zod";
 import { ambienteDoFiltro, autenticar, erro, iso, operacoes, problema } from "./api-nfse";
 import type { AppEnv, Ctx } from "./app";
 import * as banco from "./recebidas/banco";
+import { importarXmlsRecebidas } from "./recebidas/importacao";
 import { ConfiguracaoInput, ConsultarChaveInput, ManifestacaoInput, ManifestacaoPorChaveInput, SincronizarInput } from "./recebidas/schema";
 import { type Falha, LIMITE_POR_CHAVE, type ResultadoSincronizacao, cnpjDoTitular, consultarChave, manifestar, sincronizar } from "./recebidas/servico";
 import * as store from "./store";
@@ -277,7 +278,7 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 
 	// ---------- Configuração e painel do emitente (tela /setup) ----------
 
-	const recusar = (c: C, status: 400 | 404 | 409 | 422 | 429 | 502, code: string, message: string) => c.json({ error: { code, message } }, status);
+	const recusar = (c: C, status: 400 | 404 | 409 | 413 | 422 | 429 | 502, code: string, message: string) => c.json({ error: { code, message } }, status);
 	const estado = async (c: C) => ({ distribuicoes: (await banco.listCursores(c.env.DB)).map((d) => distribuicaoJson(d)), recebidas: await banco.contarRecebidas(c.env.DB) });
 
 	app.get("/admin/distribuicao", async (c) => c.json(await estado(c)));
@@ -325,6 +326,28 @@ export function registrarApiRecebidas(app: Hono<Ctx>, makeTransport: (env: AppEn
 		if (ops instanceof Response) return ops;
 		const r = await manifestar(c.env.DB, ops, { ambiente: nota.environment, chave: nota.accessKey, tipo: input.data.tipo, justificativa: input.data.justificativa, origem: "admin", baixarXml: true });
 		return r.ok ? c.json({ recebida: recebidaJson(r.recebida), repetido: r.repetido }) : recusar(c, r.status, r.codigo, r.mensagem);
+	});
+
+	app.post("/admin/recebidas/importar", async (c) => {
+		const form = await c.req.formData().catch(() => null);
+		if (!form) return recusar(c, 400, "requisicao_invalida", "Envie os arquivos XML via multipart/form-data.");
+		const brutos = [...form.getAll("xml"), ...form.getAll("arquivos")];
+		const arquivos = brutos.filter((v): v is File => v instanceof File && v.size > 0);
+		if (arquivos.length === 0) return recusar(c, 400, "requisicao_invalida", "Selecione ao menos um arquivo .xml de NF-e.");
+		if (arquivos.length > 50) return recusar(c, 400, "limite_excedido", "Envie no máximo 50 arquivos XML por vez.");
+		const MAX_ARQUIVO = 2 * 1024 * 1024;
+		const MAX_TOTAL = 10 * 1024 * 1024;
+		let totalBytes = 0;
+		for (const arq of arquivos) {
+			if (arq.size > MAX_ARQUIVO) return recusar(c, 413, "arquivo_invalido", `O arquivo "${arq.name}" excede o limite de 2 MB.`);
+			totalBytes += arq.size;
+			if (totalBytes > MAX_TOTAL) return recusar(c, 413, "arquivo_invalido", "O conjunto dos arquivos excede o limite de 10 MB.");
+		}
+		const cert = await store.getCertificateInfo(c.env.DB);
+		if (!cert) return recusar(c, 409, "certificado_ausente", "Instale o certificado digital antes de importar XMLs de NF-e recebidas.");
+		if (cert.holder.kind !== "cnpj") return recusar(c, 422, "emitente_divergente", "A importação de NF-e recebidas exige um certificado digital de CNPJ.");
+		const entradas = await Promise.all(arquivos.map(async (f) => ({ nome: f.name || "nota.xml", xml: await f.text() })));
+		return c.json(await importarXmlsRecebidas(c.env.DB, c.env.DOCS, cert.holder, entradas, "admin"));
 	});
 
 	// Download do XML completo (ou, sem ele, do resumo) e do DANFE de uma nota recebida.

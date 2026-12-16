@@ -168,6 +168,77 @@ export async function deleteContadorSenha(db: D1Database): Promise<void> {
 	await deleteSetting(db, CONTADOR_KEY);
 }
 
+// ---------- Regime tributário da empresa ----------
+
+export type RegimeTributarioTipo = "mei" | "simples_nacional" | "lucro_presumido" | "lucro_real";
+export type AnexoSimples = "I" | "II" | "III" | "IV" | "V";
+
+export interface RegimeTributarioConfig {
+	regime: RegimeTributarioTipo;
+	crt: "1" | "2" | "3" | "4";
+	anexoSimples: AnexoSimples | null;
+	aliquotaEfetiva: number | null;
+	atualizadoEm: string;
+}
+
+const REGIME_KEY = "regime_tributario";
+const REGIMES_VALIDOS = new Set<RegimeTributarioTipo>(["mei", "simples_nacional", "lucro_presumido", "lucro_real"]);
+const ANEXOS_VALIDOS = new Set<AnexoSimples>(["I", "II", "III", "IV", "V"]);
+
+export function crtDoRegime(regime: RegimeTributarioTipo): "1" | "2" | "3" | "4" {
+	if (regime === "mei") return "4";
+	if (regime === "simples_nacional") return "1";
+	return "3";
+}
+
+export async function getRegimeTributario(db: D1Database): Promise<RegimeTributarioConfig | null> {
+	const raw = await getSetting(db, REGIME_KEY);
+	if (!raw) return null;
+	try {
+		const p = JSON.parse(raw) as Partial<RegimeTributarioConfig>;
+		if (!p.regime || !REGIMES_VALIDOS.has(p.regime)) return null;
+		const simples = p.regime === "simples_nacional";
+		const anexoSimples = simples && p.anexoSimples && ANEXOS_VALIDOS.has(p.anexoSimples) ? p.anexoSimples : null;
+		const aliquotaEfetiva =
+			simples && typeof p.aliquotaEfetiva === "number" && Number.isFinite(p.aliquotaEfetiva) && p.aliquotaEfetiva >= 0 && p.aliquotaEfetiva <= 100
+				? Math.round(p.aliquotaEfetiva * 100) / 100
+				: null;
+		return {
+			regime: p.regime,
+			crt: crtDoRegime(p.regime),
+			anexoSimples,
+			aliquotaEfetiva,
+			atualizadoEm: typeof p.atualizadoEm === "string" ? p.atualizadoEm : new Date(0).toISOString(),
+		};
+	} catch {
+		return null;
+	}
+}
+
+export async function setRegimeTributario(
+	db: D1Database,
+	input: { regime: RegimeTributarioTipo; anexoSimples?: AnexoSimples | null; aliquotaEfetiva?: number | null },
+	agora = new Date(),
+): Promise<RegimeTributarioConfig> {
+	const simples = input.regime === "simples_nacional";
+	const config: RegimeTributarioConfig = {
+		regime: input.regime,
+		crt: crtDoRegime(input.regime),
+		anexoSimples: simples && input.anexoSimples && ANEXOS_VALIDOS.has(input.anexoSimples) ? input.anexoSimples : null,
+		aliquotaEfetiva:
+			simples && typeof input.aliquotaEfetiva === "number" && Number.isFinite(input.aliquotaEfetiva)
+				? Math.round(input.aliquotaEfetiva * 100) / 100
+				: null,
+		atualizadoEm: agora.toISOString(),
+	};
+	await setSetting(db, REGIME_KEY, JSON.stringify(config));
+	return config;
+}
+
+export async function deleteRegimeTributario(db: D1Database): Promise<void> {
+	await deleteSetting(db, REGIME_KEY);
+}
+
 // ---------- Auditoria ----------
 
 export interface AuditEntry {
