@@ -14,6 +14,7 @@ import * as recebidas from "./recebidas/banco";
 import { analisarXmlCte } from "./recebidas/detalhe-cte";
 import { analisarXmlNfse } from "./recebidas/detalhe-nfse";
 import { analisarXmlNfe } from "./recebidas/detalhe-xml";
+import { reclassificarNfseEmitidasDeRecebidas } from "./recebidas/importacao";
 import * as store from "./store";
 
 type C = Context<Ctx>;
@@ -80,10 +81,23 @@ export async function completarResumos(env: AppEnv, limite = 25): Promise<number
 	return banco.contarSemResumo(env.DB);
 }
 
+export async function corrigirNfseEmitidasEmRecebidas(env: AppEnv): Promise<void> {
+	const cert = await store.getCertificateInfo(env.DB);
+	if (!cert || cert.holder.kind !== "cnpj") return;
+	const pendente = await env.DB
+		.prepare(
+			"SELECT 1 AS n FROM recebidas WHERE length(access_key) = 50 AND emit_doc IS NOT NULL AND substr(emit_doc, 1, 8) = ? LIMIT 1",
+		)
+		.bind(cert.holder.id.slice(0, 8))
+		.first<{ n: number }>();
+	if (pendente) await reclassificarNfseEmitidasDeRecebidas(env.DB, env.DOCS, cert.holder);
+}
+
 export function registrarApiPainel(app: Hono<Ctx>) {
 	// ---------- Visão geral ----------
 
 	app.get("/admin/painel/resumo", async (c) => {
+		await corrigirNfseEmitidasEmRecebidas(c.env);
 		const producaoLiberada = await store.getAllowProduction(c.env.DB);
 		const amb = ambiente(c.req.query("ambiente")) ?? (producaoLiberada ? "producao" : "homologacao");
 		const ate = dia(c.req.query("ate")) ?? hoje();
@@ -129,6 +143,7 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 	// ---------- Notas emitidas ----------
 
 	app.get("/admin/painel/emitidas", async (c) => {
+		await corrigirNfseEmitidasEmRecebidas(c.env);
 		const modelo = c.req.query("modelo");
 		const situacao = c.req.query("situacao");
 		const p = pagina(c);
@@ -159,8 +174,15 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 		const xmlKey = e.kind === "nfe" || e.kind === "nfce"
 			? (arquivos.find((a) => a.tipo === "nfe" || a.tipo === "nfce")?.key ?? e.documentKey)
 			: null;
-		const xmlObj = xmlKey ? await store.getDocument(c.env.DOCS, xmlKey) : null;
+		const xmlNfseKey = e.kind === "nfse"
+			? (arquivos.find((a) => a.tipo === "nfse")?.key ?? e.documentKey)
+			: null;
+		const [xmlObj, xmlNfseObj] = await Promise.all([
+			xmlKey ? store.getDocument(c.env.DOCS, xmlKey) : Promise.resolve(null),
+			xmlNfseKey ? store.getDocument(c.env.DOCS, xmlNfseKey) : Promise.resolve(null),
+		]);
 		const analitico = xmlObj ? analisarXmlNfe(await xmlObj.text(), regime, "emitida") : null;
+		const analiticoNfse = xmlNfseObj ? analisarXmlNfse(await xmlNfseObj.text(), regime) : null;
 		return c.json({
 			nota: {
 				...emitidaJson(e),
@@ -168,13 +190,14 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 				cartasCorrecao: detalhe?.cartasCorrecao ?? 0,
 				contingencia: detalhe?.contingencia ?? null,
 				urlConsulta: detalhe?.urlConsulta ?? null,
-				/** Código e motivo devolvidos pelo governo, ou o erro do cofre. */
+				/** Código e motivo devolvidos pelo governo, ou o erro do do cofre. */
 				mensagens: e.messages,
 				criadaEm: new Date(e.createdAt).toISOString(),
 				atualizadaEm: new Date(e.updatedAt).toISOString(),
 			},
 			arquivos,
 			analitico,
+			analiticoNfse,
 			regimeTributario: regime,
 		});
 	});
@@ -182,6 +205,7 @@ export function registrarApiPainel(app: Hono<Ctx>) {
 	// ---------- Notas recebidas ----------
 
 	app.get("/admin/painel/recebidas", async (c) => {
+		await corrigirNfseEmitidasEmRecebidas(c.env);
 		const situacao = c.req.query("situacao");
 		const xml = c.req.query("xml");
 		const modeloRaw = c.req.query("modelo");

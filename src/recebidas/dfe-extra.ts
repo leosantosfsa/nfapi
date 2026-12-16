@@ -4,6 +4,7 @@
 // Cada modelo mantém cursores independentes na tabela `settings` para não
 // interferir no cursor da NF-e e ser automaticamente incluído no Backup & Restore.
 
+import * as emissaoBanco from "../emissao/banco";
 import { type Ambiente, nfseAmbiente } from "../fiscal/dados";
 import { CODIGO_UF } from "../nfe/chave";
 import { lerRetornoDistribuicao } from "../nfe/distribuicao";
@@ -433,8 +434,31 @@ async function sincronizarNfse(
 		}
 
 		for (const ev of eventosAdn) {
+			const ehCancelamento = /cancel/i.test(ev.tipoEvento) || /e101101|e105102/i.test(ev.xml);
 			const nota = await banco.findRecebida(db, cursor.environment, ev.chave);
-			if (!nota) continue;
+			if (!nota) {
+				const emissao = await emissaoBanco.findByAccessKey(db, ev.chave);
+				if (!emissao) continue;
+				const isoDia = (ev.dataHora && /^\d{4}-\d{2}-\d{2}/.test(ev.dataHora)) ? ev.dataHora : new Date(agora).toISOString();
+				const destino = `nfse/${cursor.environment}/${isoDia.slice(0, 4)}/${isoDia.slice(5, 7)}/${ev.chave}-evento-${ev.nsu || 1}.xml`;
+				await store.putDocument(db, docs, {
+					key: destino,
+					body: new TextEncoder().encode(ev.xml).buffer as ArrayBuffer,
+					contentType: "application/xml",
+					meta: {
+						tipo: "evento_cancelamento",
+						chaveAcesso: ev.chave,
+						emissao: emissao.id,
+						ambiente: cursor.environment,
+						origem: "adn_nfse",
+					},
+				});
+				documentos++;
+				if (ehCancelamento && emissao.status !== "cancelada") {
+					await emissaoBanco.updateEmission(db, emissao.id, { status: "cancelada" });
+				}
+				continue;
+			}
 			const destino = `recebidas/${cursor.environment}/${ev.chave}/evento-nfse-${ev.nsu}.xml`;
 			await store.putDocument(db, docs, {
 				key: destino,
@@ -456,7 +480,7 @@ async function sincronizarNfse(
 				receivedAt: agora,
 			});
 			if (inserido) documentos++;
-			if (/cancel/i.test(ev.tipoEvento) || /e101101|e105102/i.test(ev.xml)) {
+			if (ehCancelamento) {
 				await banco.salvarRecebida(db, { docId: nota.docId, environment: cursor.environment, accessKey: ev.chave }, { situation: "cancelada" }, agora);
 			}
 		}

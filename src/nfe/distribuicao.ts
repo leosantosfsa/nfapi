@@ -336,8 +336,11 @@ export type LeituraDocumentoImportavel =
 			nota: DadosDaNota;
 			prestadorDoc: string | null;
 			tomadorDoc: string | null;
+			tomadorNome: string | null;
 			intermediarioDoc: string | null;
 			numeroNfse: string | null;
+			numeroDps: string | null;
+			idDps: string | null;
 			serieDps: string | null;
 	  }
 	| {
@@ -531,8 +534,11 @@ export function lerDocumentoImportavel(xml: string): LeituraDocumentoImportavel 
 				},
 				prestadorDoc,
 				tomadorDoc,
+				tomadorNome: texto(toma, "xNome") ?? null,
 				intermediarioDoc,
 				numeroNfse: texto(inf, "nNFSe") ?? null,
+				numeroDps: texto(dps, "nDPS") ?? null,
+				idDps: atributo(dps, "Id") ?? null,
 				serieDps: texto(dps, "serie") ?? null,
 			};
 		}

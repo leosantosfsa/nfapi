@@ -888,7 +888,7 @@ export const SETUP_JS = String.raw`(function () {
 	}
 
 	async function abrirEmitida(resumo, tr, feito) {
-		var corpo = abrirDetalhe((MODELOS[resumo.modelo] || "Nota") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), tituloDaEmitida(resumo) + " · série " + resumo.serie, tr, resumo.modelo !== "nfse");
+		var corpo = abrirDetalhe((MODELOS[resumo.modelo] || "Nota") + " · " + (resumo.ambiente === "producao" ? "produção" : "homologação"), tituloDaEmitida(resumo) + " · série " + resumo.serie, tr, resumo.modelo !== "nfse" || resumo.xmlDisponivel);
 		var d;
 		try {
 			d = await api("GET", "/admin/painel/emitidas/" + encodeURIComponent(resumo.id));
@@ -992,6 +992,78 @@ export const SETUP_JS = String.raw`(function () {
 							}
 						});
 						pEv.appendChild(el("div", { class: "nfe-sec" }, [el("h3", { text: "Todos os arquivos arquivados" }), actsArq]));
+					}
+				}
+			});
+			return;
+		}
+
+		if (d.analiticoNfse) {
+			var acoesNfse = [];
+			d.arquivos.forEach(function (a) {
+				if (a.tipo === "nfse") {
+					var btnXmlNfse = el("button", { type: "button", class: "secondary small-button", text: "Baixar XML" });
+					btnXmlNfse.addEventListener("click", function () {
+						busy(btnXmlNfse, function () { return baixarDe("/admin/notas/arquivo?key=" + encodeURIComponent(a.key), a.nome); })
+							.catch(function (err) { message("drawer-message", err.message, "error"); });
+					});
+					var btnPdfNfse = el("button", { type: "button", class: "secondary small-button", text: "DANFSe (PDF)" });
+					btnPdfNfse.addEventListener("click", function () {
+						busy(btnPdfNfse, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
+							.catch(function (err) { message("drawer-message", err.message, "error"); });
+					});
+					acoesNfse.push(btnXmlNfse, btnPdfNfse);
+				}
+			});
+			var slotNfseRef = null;
+			if (!ehContador() && n.situacao === "autorizada" && n.chaveAcesso) {
+				var btnCancNfse = el("button", { type: "button", class: "danger small-button", text: "Cancelar nota" });
+				btnCancNfse.addEventListener("click", function () {
+					if (!slotNfseRef) return;
+					clear(slotNfseRef);
+					formCancelar(n, slotNfseRef, async function (texto) {
+						await renderEmitidas();
+						await abrirEmitida(resumo, null, texto);
+					});
+				});
+				acoesNfse.push(btnCancNfse);
+			}
+
+			slotNfseRef = renderAnaliticoNfse(corpo, d.analiticoNfse, {
+				situacaoSelo: s,
+				acoesTop: acoesNfse,
+				feito: feito,
+				dadosExtrasResumo: [
+					["Referência API", n.referencia, "mono"]
+				],
+				montarAbaEventos: function (pServ) {
+					if (n.mensagens && n.mensagens.length > 0) {
+						pServ.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: n.situacao === "autorizada" || n.situacao === "cancelada" ? "Avisos do governo" : "Motivo" }),
+							el("ul", { class: "timeline" }, n.mensagens.map(function (m) {
+								return el("li", {}, [el("strong", { text: m.codigo }), document.createTextNode(" " + m.descricao)]);
+							}))
+						]));
+					}
+					if (d.arquivos.length > 0) {
+						var actsArqNfse = el("div", { class: "row" });
+						d.arquivos.forEach(function (a) {
+							var bXml = el("button", { type: "button", class: "secondary small-button", text: ARQUIVOS[a.tipo] || a.nome });
+							bXml.addEventListener("click", function () {
+								busy(bXml, function () { return baixarDe("/admin/notas/arquivo?key=" + encodeURIComponent(a.key), a.nome); })
+									.catch(function (err) { message("drawer-message", err.message, "error"); });
+							});
+							actsArqNfse.appendChild(bXml);
+							if (a.tipo === "nfse") {
+								var bPdf = el("button", { type: "button", class: "secondary small-button", text: "DANFSe (PDF)" });
+								bPdf.addEventListener("click", function () {
+									busy(bPdf, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
+										.catch(function (err) { message("drawer-message", err.message, "error"); });
+								});
+								actsArqNfse.appendChild(bPdf);
+							}
+						});
+						pServ.appendChild(el("div", { class: "nfe-sec" }, [el("h3", { text: "Todos os arquivos arquivados" }), actsArqNfse]));
 					}
 				}
 			});
@@ -1315,6 +1387,8 @@ export const SETUP_JS = String.raw`(function () {
 		]));
 		aviso(corpo, "drawer-message");
 		if (opts.feito) message("drawer-message", opts.feito, "ok");
+		var actionSlot = el("div", { class: "nfe-action-slot" });
+		corpo.appendChild(actionSlot);
 
 		var tabsDef = [
 			["resumo", "Resumo e Impostos"],
@@ -1547,6 +1621,8 @@ export const SETUP_JS = String.raw`(function () {
 		]));
 		aviso(corpo, "drawer-message");
 		if (opts.feito) message("drawer-message", opts.feito, "ok");
+		var actionSlot = el("div", { class: "nfe-action-slot" });
+		corpo.appendChild(actionSlot);
 
 		var tabsDef = [
 			["resumo", "Resumo e Retenções"],
@@ -1655,6 +1731,7 @@ export const SETUP_JS = String.raw`(function () {
 			nf.servico.descricao ? el("pre", { class: "nfe-pre", text: nf.servico.descricao }) : null
 		]));
 		if (opts.montarAbaEventos) opts.montarAbaEventos(pServ);
+		return actionSlot;
 	}
 
 	async function abrirRecebida(resumo, tr, feito) {
@@ -1808,6 +1885,78 @@ export const SETUP_JS = String.raw`(function () {
 							el("h3", { text: "Manifestações e Eventos" }),
 							el("p", { class: "muted", text: "Nenhuma manifestação ou evento registrado para esta nota até o momento." })
 						]));
+					}
+				}
+			});
+			return;
+		}
+
+		if (d.analiticoNfse) {
+			var acoesNfse = [];
+			d.arquivos.forEach(function (a) {
+				if (a.tipo === "nfse") {
+					var btnXmlNfse = el("button", { type: "button", class: "secondary small-button", text: "Baixar XML" });
+					btnXmlNfse.addEventListener("click", function () {
+						busy(btnXmlNfse, function () { return baixarDe("/admin/notas/arquivo?key=" + encodeURIComponent(a.key), a.nome); })
+							.catch(function (err) { message("drawer-message", err.message, "error"); });
+					});
+					var btnPdfNfse = el("button", { type: "button", class: "secondary small-button", text: "DANFSe (PDF)" });
+					btnPdfNfse.addEventListener("click", function () {
+						busy(btnPdfNfse, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
+							.catch(function (err) { message("drawer-message", err.message, "error"); });
+					});
+					acoesNfse.push(btnXmlNfse, btnPdfNfse);
+				}
+			});
+			var slotNfseRef = null;
+			if (!ehContador() && n.situacao === "autorizada" && n.chaveAcesso) {
+				var btnCancNfse = el("button", { type: "button", class: "danger small-button", text: "Cancelar nota" });
+				btnCancNfse.addEventListener("click", function () {
+					if (!slotNfseRef) return;
+					clear(slotNfseRef);
+					formCancelar(n, slotNfseRef, async function (texto) {
+						await renderEmitidas();
+						await abrirEmitida(resumo, null, texto);
+					});
+				});
+				acoesNfse.push(btnCancNfse);
+			}
+
+			slotNfseRef = renderAnaliticoNfse(corpo, d.analiticoNfse, {
+				situacaoSelo: s,
+				acoesTop: acoesNfse,
+				feito: feito,
+				dadosExtrasResumo: [
+					["Referência API", n.referencia, "mono"]
+				],
+				montarAbaEventos: function (pServ) {
+					if (n.mensagens && n.mensagens.length > 0) {
+						pServ.appendChild(el("div", { class: "nfe-sec" }, [
+							el("h3", { text: n.situacao === "autorizada" || n.situacao === "cancelada" ? "Avisos do governo" : "Motivo" }),
+							el("ul", { class: "timeline" }, n.mensagens.map(function (m) {
+								return el("li", {}, [el("strong", { text: m.codigo }), document.createTextNode(" " + m.descricao)]);
+							}))
+						]));
+					}
+					if (d.arquivos.length > 0) {
+						var actsArqNfse = el("div", { class: "row" });
+						d.arquivos.forEach(function (a) {
+							var bXml = el("button", { type: "button", class: "secondary small-button", text: ARQUIVOS[a.tipo] || a.nome });
+							bXml.addEventListener("click", function () {
+								busy(bXml, function () { return baixarDe("/admin/notas/arquivo?key=" + encodeURIComponent(a.key), a.nome); })
+									.catch(function (err) { message("drawer-message", err.message, "error"); });
+							});
+							actsArqNfse.appendChild(bXml);
+							if (a.tipo === "nfse") {
+								var bPdf = el("button", { type: "button", class: "secondary small-button", text: "DANFSe (PDF)" });
+								bPdf.addEventListener("click", function () {
+									busy(bPdf, function () { return baixarDe("/admin/notas/pdf?key=" + encodeURIComponent(a.key) + (cancelada ? "&cancelada=1" : ""), a.nome.replace(/\.xml$/, ".pdf")); })
+										.catch(function (err) { message("drawer-message", err.message, "error"); });
+								});
+								actsArqNfse.appendChild(bPdf);
+							}
+						});
+						pServ.appendChild(el("div", { class: "nfe-sec" }, [el("h3", { text: "Todos os arquivos arquivados" }), actsArqNfse]));
 					}
 				}
 			});

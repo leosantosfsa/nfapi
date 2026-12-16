@@ -1,6 +1,7 @@
 // Importação manual do histórico de NF-e recebidas (`nfeProc`, `resNFe`,
 // `procEventoNFe` e `resEvento`) para o cofre.
 
+import * as emissaoBanco from "../emissao/banco";
 import type { Ambiente } from "../fiscal/dados";
 import { EVENTOS_DE_CANCELAMENTO, type LeituraDocumentoImportavel, lerDocumentoImportavel, modeloDaChave } from "../nfe/distribuicao";
 import type { Manifestacao } from "../nfe/eventos";
@@ -51,6 +52,171 @@ const ORDEM_DOCUMENTO: Record<Extract<LeituraDocumentoImportavel, { ok: true }>[
 	evento: 2,
 	resumo_evento: 3,
 };
+
+type LeituraNfse = Extract<LeituraDocumentoImportavel, { ok: true; tipo: "nfse" }>;
+
+async function salvarNfseEmitida(
+	db: D1Database,
+	docs: R2Bucket,
+	lido: LeituraNfse,
+	xml: string,
+	agora: number,
+	opcoes: { forcarCancelada?: boolean } = {},
+): Promise<{ nova: boolean; id: string; reclassificada: boolean }> {
+	const docId = lido.prestadorDoc;
+	if (!docId || docId.length !== 14) {
+		throw new Error("NFS-e emitida sem CNPJ do prestador.");
+	}
+	const parsedMs = lido.nota.emitidaEm ? Date.parse(lido.nota.emitidaEm) : Number.NaN;
+	const emitidaMs = Number.isFinite(parsedMs) ? parsedMs : agora;
+	const isoDia = lido.nota.emitidaEm && /^\d{4}-\d{2}-\d{2}/.test(lido.nota.emitidaEm) ? lido.nota.emitidaEm : new Date(emitidaMs).toISOString();
+	const destino = `nfse/${lido.ambiente}/${isoDia.slice(0, 4)}/${isoDia.slice(5, 7)}/${lido.nota.chave}-nfse.xml`;
+	const status = opcoes.forcarCancelada || lido.nota.situacao === "cancelada" ? "cancelada" : "autorizada";
+	const rec = await banco.findRecebida(db, lido.ambiente, lido.nota.chave);
+	const existente = await emissaoBanco.findByAccessKey(db, lido.nota.chave);
+
+	if (existente) {
+		if (!existente.documentKey) {
+			await store.putDocument(db, docs, {
+				key: destino,
+				body: enc.encode(xml).buffer as ArrayBuffer,
+				contentType: "application/xml",
+				meta: {
+					tipo: "nfse",
+					chaveAcesso: lido.nota.chave,
+					emissao: existente.id,
+					ambiente: lido.ambiente,
+					serie: existente.serie,
+					numeroDps: existente.number,
+					numeroNfse: lido.numeroNfse,
+					valor: lido.nota.valor,
+					emitidaEm: lido.nota.emitidaEm ?? isoDia,
+					origem: "importacao",
+				},
+			});
+			await emissaoBanco.updateEmission(db, existente.id, {
+				status: status === "cancelada" ? "cancelada" : existente.status,
+				fiscalNumber: existente.fiscalNumber ?? lido.numeroNfse,
+				documentKey: destino,
+				protocol: existente.protocol ?? lido.nota.protocolo,
+			});
+		} else if (status === "cancelada" && existente.status !== "cancelada") {
+			await emissaoBanco.updateEmission(db, existente.id, { status: "cancelada" });
+		}
+		if (rec) await db.prepare("DELETE FROM recebidas WHERE id = ?").bind(rec.id).run();
+		return { nova: false, id: existente.id, reclassificada: Boolean(rec) };
+	}
+
+	const id = emissaoBanco.newId("nfs");
+	const documentId = lido.idDps ?? `NFS${lido.nota.chave}`;
+	let serieUsada = (lido.serieDps ?? "").trim() || "1";
+	let numeroUsado = Number(lido.numeroDps ?? lido.numeroNfse ?? 0) || Number(lido.nota.chave.slice(23, 36)) || 1;
+	const baseRow = (serie: string, number: number): emissaoBanco.Emission => ({
+		id,
+		docId,
+		kind: "nfse",
+		environment: lido.ambiente,
+		reference: null,
+		serie,
+		number,
+		documentId,
+		status,
+		accessKey: null,
+		fiscalNumber: null,
+		messages: [],
+		documentKey: null,
+		journalKey: null,
+		requestHash: null,
+		protocol: null,
+		extra: { origem: "importacao" },
+		createdAt: emitidaMs,
+		updatedAt: agora,
+	});
+
+	let inserido = await emissaoBanco.insertEmission(db, baseRow(serieUsada, numeroUsado));
+	if (!inserido) {
+		serieUsada = "imp";
+		numeroUsado = Number(lido.numeroNfse ?? 0) || Math.floor(agora % 1_000_000_000) || 1;
+		for (let tentativa = 0; tentativa < 20 && !inserido; tentativa++) {
+			inserido = await emissaoBanco.insertEmission(db, baseRow(serieUsada, numeroUsado + tentativa));
+			if (inserido) numeroUsado += tentativa;
+		}
+	}
+	if (!inserido) {
+		throw new Error(`Não foi possível reservar numeração importada para a NFS-e ${lido.nota.chave}.`);
+	}
+
+	await store.putDocument(db, docs, {
+		key: destino,
+		body: enc.encode(xml).buffer as ArrayBuffer,
+		contentType: "application/xml",
+		meta: {
+			tipo: "nfse",
+			chaveAcesso: lido.nota.chave,
+			emissao: id,
+			ambiente: lido.ambiente,
+			serie: serieUsada,
+			numeroDps: numeroUsado,
+			numeroNfse: lido.numeroNfse,
+			valor: lido.nota.valor,
+			emitidaEm: lido.nota.emitidaEm ?? isoDia,
+			origem: "importacao",
+		},
+	});
+	await emissaoBanco.updateEmission(db, id, {
+		status,
+		accessKey: lido.nota.chave,
+		fiscalNumber: lido.numeroNfse,
+		documentKey: destino,
+		protocol: lido.nota.protocolo,
+	});
+	await emissaoBanco.anotarResumo(db, id, {
+		issuedAt: lido.nota.emitidaEm ?? isoDia,
+		value: lido.nota.valor,
+		recipientDoc: lido.tomadorDoc,
+		recipientName: lido.tomadorNome,
+	});
+	if (rec) await db.prepare("DELETE FROM recebidas WHERE id = ?").bind(rec.id).run();
+	return { nova: true, id, reclassificada: Boolean(rec) };
+}
+
+/**
+ * Reclassifica NFS-e emitidas pelo próprio titular que foram gravadas
+ * anteriormente em `recebidas`, movendo-as para `emissions`.
+ */
+export async function reclassificarNfseEmitidasDeRecebidas(
+	db: D1Database,
+	docs: R2Bucket,
+	certHolder: { kind: "cnpj" | "cpf"; id: string },
+	agora = Date.now(),
+): Promise<number> {
+	if (certHolder.kind !== "cnpj") return 0;
+	const raiz = certHolder.id.slice(0, 8);
+	const { results } = await db
+		.prepare(
+			`SELECT id, environment, access_key, situation, xml_key
+			 FROM recebidas
+			 WHERE length(access_key) = 50 AND emit_doc IS NOT NULL AND substr(emit_doc, 1, 8) = ?
+			 LIMIT 50`,
+		)
+		.bind(raiz)
+		.all<{ id: string; environment: Ambiente; access_key: string; situation: string; xml_key: string | null }>();
+	let movidas = 0;
+	const ehTitular = (doc: string | null) => Boolean(doc && doc.length === 14 && doc.slice(0, 8) === raiz);
+	for (const row of results) {
+		if (!row.xml_key) continue;
+		const obj = await store.getDocument(docs, row.xml_key);
+		if (!obj) continue;
+		const xml = await obj.text();
+		const lido = lerDocumentoImportavel(xml);
+		if (!lido.ok || lido.tipo !== "nfse") continue;
+		if (ehTitular(lido.prestadorDoc) && !ehTitular(lido.tomadorDoc)) {
+			await salvarNfseEmitida(db, docs, lido, xml, agora, { forcarCancelada: row.situation === "cancelada" });
+			movidas++;
+		}
+	}
+	return movidas;
+}
 
 /**
  * Importa arquivos XML de NF-e recebidas (`nfeProc`, `resNFe`, `procEventoNFe` e `resEvento`).
@@ -268,8 +434,10 @@ export async function importarXmlsRecebidas(
 		if (lido.tipo === "nfse") {
 			const raizTitular = certHolder.id.slice(0, 8);
 			const ehTitular = (doc: string | null) => certHolder.kind === "cnpj" && Boolean(doc && doc.length === 14 && doc.slice(0, 8) === raizTitular);
-			const docTitular = [lido.tomadorDoc, lido.prestadorDoc, lido.intermediarioDoc].find((c) => ehTitular(c)) ?? null;
-			if (!docTitular) {
+			const ehPrestador = ehTitular(lido.prestadorDoc);
+			const ehTomador = ehTitular(lido.tomadorDoc);
+			const ehIntermediario = ehTitular(lido.intermediarioDoc);
+			if (!ehPrestador && !ehTomador && !ehIntermediario) {
 				erros++;
 				itens.push({
 					arquivo: arq.nome,
@@ -280,6 +448,42 @@ export async function importarXmlsRecebidas(
 				});
 				continue;
 			}
+			if (ehPrestador && !ehTomador) {
+				const resEmitida = await salvarNfseEmitida(db, docs, lido, arq.xml, agora);
+				if (resEmitida.nova) {
+					importadas++;
+					itens.push({
+						arquivo: arq.nome,
+						status: "importada",
+						chaveAcesso: lido.nota.chave,
+						ambiente: lido.ambiente,
+						id: resEmitida.id,
+						mensagem: "NFS-e emitida pelo titular importada em Notas emitidas.",
+					});
+				} else if (resEmitida.reclassificada) {
+					atualizadas++;
+					itens.push({
+						arquivo: arq.nome,
+						status: "atualizada",
+						chaveAcesso: lido.nota.chave,
+						ambiente: lido.ambiente,
+						id: resEmitida.id,
+						mensagem: "NFS-e emitida pelo titular movida para Notas emitidas.",
+					});
+				} else {
+					jaExistiam++;
+					itens.push({
+						arquivo: arq.nome,
+						status: "ja_existia",
+						chaveAcesso: lido.nota.chave,
+						ambiente: lido.ambiente,
+						id: resEmitida.id,
+						mensagem: "NFS-e emitida já cadastrada em Notas emitidas.",
+					});
+				}
+				continue;
+			}
+			const docTitular = (ehTomador ? lido.tomadorDoc : lido.intermediarioDoc) as string;
 			const existente = await banco.findRecebida(db, lido.ambiente, lido.nota.chave);
 			if (existente && existente.xmlKey !== null) {
 				jaExistiam++;
@@ -293,7 +497,6 @@ export async function importarXmlsRecebidas(
 				});
 				continue;
 			}
-			const ehTomador = ehTitular(lido.tomadorDoc);
 			const destino = `${pasta(lido.ambiente, lido.nota.chave)}/nfse.xml`;
 			await store.putDocument(db, docs, {
 				key: destino,

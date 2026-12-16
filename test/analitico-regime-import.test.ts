@@ -791,4 +791,151 @@ describe("importação de XML de NF-e recebidas (Regra 1) e visualizador analít
 		expect(chamadasCte).toBe(2);
 		expect(chamadasAdn).toBe(2);
 	});
+
+	it("roteia NFS-e emitida pelo titular para Notas emitidas, reclassifica antigas e cancela via ADN", async () => {
+		const pfx = await pfxModerno();
+		const formCert = new FormData();
+		formCert.set("pfx", new Blob([pfx], { type: "application/x-pkcs12" }), "cert.p12");
+		formCert.set("password", SENHA_TESTE);
+		expect((await admin("/admin/certificate", { method: "POST", body: formCert })).status).toBe(200);
+
+		const montarNfseEmitida = (chave: string, numero: string, tomadorCnpj: string) =>
+			`<?xml version="1.0" encoding="utf-8"?>` +
+			`<NFSe versao="1.00" xmlns="http://www.sped.fazenda.gov.br/nfse">` +
+			`<infNFSe Id="NFS${chave}">` +
+			`<xLocEmi>Salvador</xLocEmi><xLocPrestacao>Salvador</xLocPrestacao><nNFSe>${numero}</nNFSe>` +
+			`<cLocIncid>2927408</cLocIncid><xLocIncid>Salvador</xLocIncid><xTribNac>14.01.01 - Manutencao</xTribNac>` +
+			`<verAplic>SefinNacional_1.4.0</verAplic><ambGer>2</ambGer><tpEmis>1</tpEmis><procEmi>1</procEmi>` +
+			`<cStat>100</cStat><dhProc>2026-12-15T14:30:00-03:00</dhProc><nDFSe>987654</nDFSe>` +
+			`<emit><CNPJ>${CNPJ_TESTE}</CNPJ><xNome>Titular Prestador SA</xNome><enderNac><xLgr>Av Tancredo Neves</xLgr><nro>500</nro><xBairro>Caminho das Arvores</xBairro><cMun>2927408</cMun><UF>BA</UF><CEP>41820021</CEP></enderNac></emit>` +
+			`<valores><vBC>500.00</vBC><pAliqAplic>5.00</pAliqAplic><vISSQN>25.00</vISSQN><vTotalRet>0.00</vTotalRet><vLiq>500.00</vLiq></valores>` +
+			`<DPS versao="1.00"><infDPS Id="DPS29274082${CNPJ_TESTE}009000000000000000${numero}">` +
+			`<tpAmb>2</tpAmb><dhEmi>2026-12-15T14:29:00-03:00</dhEmi><verAplic>InterNF</verAplic><serie>900</serie><nDPS>${numero}</nDPS><dCompet>2026-12-15</dCompet><tpEmit>1</tpEmit><cLocEmi>2927408</cLocEmi>` +
+			`<prest><CNPJ>${CNPJ_TESTE}</CNPJ><regTrib><opSimpNac>1</opSimpNac><regEspTrib>0</regEspTrib></regTrib></prest>` +
+			`<toma><CNPJ>${tomadorCnpj}</CNPJ><xNome>Cliente Tomador Ltda</xNome></toma>` +
+			`<serv><locPrest><cLocPrestacao>2927408</cLocPrestacao></locPrest><cServ><cTribNac>140101</cTribNac><xDescServ>Servico proprio</xDescServ></cServ></serv>` +
+			`<valores><vServPrest><vServ>500.00</vServ></vServPrest></valores>` +
+			`</infDPS></DPS></infNFSe></NFSe>`;
+
+		// 1) Importação manual de NFS-e emitida pelo titular vai para Notas emitidas
+		const chaveImp = `292740822${CNPJ_TESTE}000000000000226113757548551`;
+		const xmlImp = montarNfseEmitida(chaveImp, "2", OUTRO_CNPJ);
+		const lote1 = new FormData();
+		lote1.append("xml", new File([xmlImp], "nfse-propria.xml"));
+		const r1 = await admin("/admin/recebidas/importar", { method: "POST", body: lote1 });
+		expect(r1.status).toBe(200);
+		const j1 = (await r1.json()) as { importadas: number; itens: Array<{ status: string; id?: string }> };
+		expect(j1.importadas).toBe(1);
+		const emissaoId = j1.itens[0]?.id as string;
+
+		expect(((await (await admin("/admin/painel/recebidas?modelo=nfse")).json()) as { itens: unknown[] }).itens).toHaveLength(0);
+		const emList = (await (await admin("/admin/painel/emitidas?modelo=nfse")).json()) as {
+			itens: Array<{ id: string; chaveAcesso: string; destinatario: { documento: string | null } | null }>;
+		};
+		expect(emList.itens).toHaveLength(1);
+		expect(emList.itens[0]?.chaveAcesso).toBe(chaveImp);
+		expect(emList.itens[0]?.destinatario?.documento).toBe(OUTRO_CNPJ);
+
+		// Reimportar retorna ja_existia sem duplicar
+		const loteDup = new FormData();
+		loteDup.append("xml", new File([xmlImp], "nfse-propria.xml"));
+		const jDup = (await (await admin("/admin/recebidas/importar", { method: "POST", body: loteDup })).json()) as { jaExistiam: number };
+		expect(jDup.jaExistiam).toBe(1);
+
+		// Detalhe em /admin/painel/emitidas/:id traz analiticoNfse e mantém analitico null; PDF funciona
+		const det = (await (await admin(`/admin/painel/emitidas/${emissaoId}`)).json()) as {
+			analitico: unknown;
+			analiticoNfse: { geral: { numero: string | null }; valores: { vLiq: number } } | null;
+			arquivos: Array<{ tipo: string; key: string }>;
+		};
+		expect(det.analitico).toBeNull();
+		expect(det.analiticoNfse?.geral.numero).toBe("2");
+		expect(det.analiticoNfse?.valores.vLiq).toBe(500);
+		const arqNfse = det.arquivos.find((a) => a.tipo === "nfse");
+		expect(arqNfse).toBeTruthy();
+		const pdfEmit = await admin(`/admin/notas/pdf?key=${encodeURIComponent(arqNfse!.key)}`);
+		expect(pdfEmit.status).toBe(200);
+		expect(new TextDecoder().decode(new Uint8Array(await pdfEmit.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+
+		// 2) Reclassificação automática de NFS-e emitida gravada erroneamente em `recebidas`
+		const chaveLegada = `292740822${CNPJ_TESTE}000000000000326113757548552`;
+		const xmlLegada = montarNfseEmitida(chaveLegada, "3", OUTRO_CNPJ);
+		const keyLegada = `recebidas/homologacao/${chaveLegada}/nfse.xml`;
+		await store.putDocument(env.DB, env.DOCS, {
+			key: keyLegada,
+			body: new TextEncoder().encode(xmlLegada).buffer as ArrayBuffer,
+			contentType: "application/xml",
+			meta: { tipo: "recebida_nfse", chaveAcesso: chaveLegada, ambiente: "homologacao" },
+		});
+		await recebidasBanco.salvarRecebida(
+			env.DB,
+			{ docId: CNPJ_TESTE, environment: "homologacao", accessKey: chaveLegada },
+			{
+				role: "terceiro",
+				emitDoc: CNPJ_TESTE,
+				emitName: "Titular Prestador SA",
+				issuedAt: "2026-12-15T14:29:00-03:00",
+				operation: "saida",
+				value: 500,
+				situation: "autorizada",
+				xmlKey: keyLegada,
+			},
+			Date.now(),
+		);
+		expect(((await (await admin("/admin/painel/recebidas?modelo=nfse")).json()) as { itens: unknown[] }).itens).toHaveLength(0);
+		const emAposReclass = (await (await admin("/admin/painel/emitidas?modelo=nfse")).json()) as { itens: Array<{ chaveAcesso: string }> };
+		expect(emAposReclass.itens.map((i) => i.chaveAcesso)).toContain(chaveLegada);
+
+		// 3) Sincronização ADN de NFS-e emitida + evento de cancelamento atualiza `emissions`
+		const chaveAdnEmit = `292740822${CNPJ_TESTE}000000000000426113757548553`;
+		const xmlAdnEmit = montarNfseEmitida(chaveAdnEmit, "4", OUTRO_CNPJ);
+		const zipNfse = await gzipBase64(xmlAdnEmit);
+		const xmlEvCanc =
+			`<evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+			`<infEvento Id="EVT2"><chNFSe>${chaveAdnEmit}</chNFSe><dhEvento>2026-12-15T18:00:00-03:00</dhEvento>` +
+			`<pedRegEvento><e101101><xDesc>Cancelamento de NFS-e</xDesc></e101101></pedRegEvento></infEvento></evento>`;
+		const zipEvCanc = await gzipBase64(xmlEvCanc);
+
+		const mockAdnTransport: Transport = {
+			async transmit(req) {
+				const tls = { protocol: "TLSv1.2", cipher: null, peerIssuer: null };
+				if (req.url.includes("adn.producaorestrita.nfse.gov.br")) {
+					const body = JSON.stringify({
+						StatusProcessamento: "DOCUMENTOS_LOCALIZADOS",
+						LoteDFe: [
+							{ NSU: "20", TipoDocumento: "NFSE", ChaveAcesso: chaveAdnEmit, ArquivoXml: zipNfse },
+							{ NSU: "21", TipoDocumento: "EVENTO", TipoEvento: "e101101", ChaveAcesso: chaveAdnEmit, ArquivoXml: zipEvCanc },
+						],
+					});
+					return { status: 200, headers: { "content-type": "application/json" }, bodyB64: textoParaBase64(body), tls, ms: 5 };
+				}
+				throw new Error(`URL inesperada: ${req.url}`);
+			},
+		};
+		app = createApp(() => mockAdnTransport);
+		expect(
+			(
+				await admin("/admin/distribuicao/nfse", {
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ ambiente: "homologacao", uf: "BA", consultaAutomatica: false }),
+				})
+			).status,
+		).toBe(200);
+		expect(
+			(
+				await admin("/admin/distribuicao/nfse/sincronizar", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ ambiente: "homologacao" }),
+				})
+			).status,
+		).toBe(200);
+
+		expect(((await (await admin("/admin/painel/recebidas?modelo=nfse")).json()) as { itens: unknown[] }).itens).toHaveLength(0);
+		const emFinal = (await (await admin("/admin/painel/emitidas?modelo=nfse")).json()) as {
+			itens: Array<{ chaveAcesso: string; situacao: string }>;
+		};
+		expect(emFinal.itens.find((i) => i.chaveAcesso === chaveAdnEmit)?.situacao).toBe("cancelada");
+	});
 });
